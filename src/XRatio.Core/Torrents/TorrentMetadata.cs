@@ -135,7 +135,9 @@ public sealed record TorrentMetadata(
             var length = ReadInteger(file, "length") ?? throw new TorrentParseException("A torrent file entry has no length.");
             if (length < 0)
                 throw new TorrentParseException("A torrent file length cannot be negative.");
-            total = checked(total + length);
+            if (length > long.MaxValue - total)
+                throw new TorrentParseException("The torrent size is too large.");
+            total += length;
         }
         return total;
     }

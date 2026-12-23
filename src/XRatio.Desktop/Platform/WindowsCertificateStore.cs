@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace XRatio.Desktop.Platform;
@@ -76,7 +77,41 @@ internal sealed class WindowsCertificateStore : IWindowsCertificateStore
     {
         using var store = Open(storeName, OpenFlags.ReadWrite);
         foreach (var certificate in Find(store, thumbprint))
-            store.Remove(certificate);
+        {
+            using (certificate)
+            {
+                store.Remove(certificate);
+                if (storeName == StoreName.My)
+                    DeletePersistedKey(certificate);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removing a certificate leaves its key container on disk. Delete it too,
+    /// so disabling HTTPS does not leave an orphaned CA private key behind.
+    /// </summary>
+    private static void DeletePersistedKey(X509Certificate2 certificate)
+    {
+        try
+        {
+            using var key = certificate.GetRSAPrivateKey();
+            switch (key)
+            {
+                case RSACng cng:
+                    cng.Key.Delete();
+                    break;
+                case RSACryptoServiceProvider csp:
+                    csp.PersistKeyInCsp = false;
+                    csp.Clear();
+                    break;
+            }
+        }
+        catch (CryptographicException)
+        {
+            // The container can already be gone (external cleanup). Trust was
+            // removed first, so the leftover key can no longer be used.
+        }
     }
 }
 

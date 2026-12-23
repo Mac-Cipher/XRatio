@@ -70,7 +70,7 @@ public sealed record SavedSimulationSession
     public static SavedSimulationSession FromOptions(SimulationOptions options) => new()
     {
         TorrentPath = options.Torrent.SourcePath,
-        Tracker = options.Tracker.ToString(),
+        Tracker = options.Tracker.AbsoluteUri,
         AccountName = NormalizeAccountName(options.AccountName),
         ClientProfileId = options.ClientProfileId,
         UploadBytesPerSecond = options.UploadBytesPerSecond,
@@ -139,6 +139,7 @@ public sealed class SimulationSessionStore
                     sessions = await JsonSerializer.DeserializeAsync<List<SavedSimulationSession>>(
                         stream, JsonOptions, cancellationToken).ConfigureAwait(false) ?? [];
                 }
+                sessions.RemoveAll(static session => session is null);
                 if (sessions.Count > MaximumSavedSessions)
                     throw new InvalidDataException("The saved simulation sessions file contains too many entries.");
 
@@ -148,7 +149,7 @@ public sealed class SimulationSessionStore
                 return distinct;
             }
             catch (Exception exception) when (
-                exception is JsonException or InvalidDataException or IOException)
+                exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
             {
             }
         }
@@ -164,21 +165,29 @@ public sealed class SimulationSessionStore
             throw new ArgumentOutOfRangeException(nameof(sessions), "Too many saved simulation sessions.");
 
         var temporary = _path + ".tmp";
-        await using (var stream = new FileStream(
-            temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        try
         {
-            await JsonSerializer.SerializeAsync(
-                stream,
-                sessions.Distinct().ToArray(),
-                JsonOptions,
-                cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            if (stream.Length > MaximumJsonBytes)
-                throw new InvalidDataException("The saved simulation sessions file is too large.");
+            await using (var stream = new FileStream(
+                temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                await JsonSerializer.SerializeAsync(
+                    stream,
+                    sessions.Distinct().ToArray(),
+                    JsonOptions,
+                    cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (stream.Length > MaximumJsonBytes)
+                    throw new InvalidDataException("The saved simulation sessions file is too large.");
+            }
+            if (File.Exists(_path))
+                File.Replace(temporary, _path, _path + ".bak", true);
+            else
+                File.Move(temporary, _path);
         }
-        if (File.Exists(_path))
-            File.Replace(temporary, _path, _path + ".bak", true);
-        else
-            File.Move(temporary, _path);
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
     }
 }

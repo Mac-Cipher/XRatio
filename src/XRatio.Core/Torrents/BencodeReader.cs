@@ -107,7 +107,10 @@ internal sealed class BencodeReader
                 throw Error("Bencode collection entry budget exceeded.");
             if (ReadNode(depth) is not BencodeString key)
                 throw Error("Bencode dictionary keys must be strings.");
-            var keyText = Encoding.UTF8.GetString(key.Value);
+            // Keys are raw bytes (BitTorrent v2 "piece layers" uses binary
+            // hashes). Latin-1 is lossless; UTF-8 would merge invalid sequences
+            // into U+FFFD and report distinct keys as duplicates.
+            var keyText = Encoding.Latin1.GetString(key.Value);
             if (!values.TryAdd(keyText, ReadNode(depth)))
                 throw Error($"Duplicate bencode dictionary key: {keyText}.");
         }
