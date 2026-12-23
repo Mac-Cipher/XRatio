@@ -47,7 +47,7 @@ internal static class UpdateChecker
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            return ParseRelease(currentVersion, document.RootElement);
+            return ParseRelease(currentVersion, document.RootElement, OperatingSystem.IsLinux());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -87,7 +87,10 @@ internal static class UpdateChecker
             null);
     }
 
-    internal static UpdateCheckResult ParseRelease(string currentVersion, JsonElement release)
+    internal static UpdateCheckResult ParseRelease(
+        string currentVersion,
+        JsonElement release,
+        bool linux = false)
     {
         var tag = release.TryGetProperty("tag_name", out var tagElement)
             ? tagElement.GetString()
@@ -106,6 +109,22 @@ internal static class UpdateChecker
         if (!Uri.TryCreate(releaseUrl, UriKind.Absolute, out var releaseUri) ||
             !UpdateInstaller.IsTrustedReleasePage(releaseUri))
             releaseUri = null;
+        if (linux)
+        {
+            // A release may exist for Windows only: it is not an update here.
+            var archive = ParseAssetUri(release, $"XRatio-{latestVersion}-linux-x64.tar.gz");
+            return new UpdateCheckResult(
+                currentVersion,
+                latestVersion,
+                releaseName,
+                releaseUri,
+                archive,
+                null,
+                null,
+                archive is not null && IsNewerVersion(currentVersion, latestVersion),
+                null);
+        }
+
         var downloadUri = ParseDownloadUri(release);
         var executableDownloadUri = ParseAssetUri(release, "XRatio.exe");
         var executableChecksumUri = ParseAssetUri(release, "XRatio.exe.sha256");

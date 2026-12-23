@@ -26,16 +26,14 @@ public sealed class PlatformServicesTests
             {
                 Assert.True(autostart.Capability.IsSupported);
                 Assert.Contains("XDG", autostart.Capability.Description);
-                Assert.False(certificates.Capability.IsSupported);
+                // Trust itself needs an administrator and is covered with a fake
+                // system store in LinuxDesktopTests.
+                Assert.Equal(LinuxTrustLayout.Detect() is not null, certificates.Capability.IsSupported);
                 Assert.False(await certificates.IsTrustedAsync());
                 using var linuxCanceled = new CancellationTokenSource();
                 linuxCanceled.Cancel();
                 await Assert.ThrowsAsync<OperationCanceledException>(
                     () => certificates.IsTrustedAsync(linuxCanceled.Token));
-                await Assert.ThrowsAsync<PlatformNotSupportedException>(
-                    () => certificates.RequestTrustAsync());
-                await Assert.ThrowsAsync<PlatformNotSupportedException>(
-                    () => certificates.GetServerCertificateAsync("tracker.test"));
                 return;
             }
 

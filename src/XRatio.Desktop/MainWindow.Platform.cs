@@ -35,7 +35,9 @@ public sealed partial class MainWindow
                     MarkSettingsDirty();
             };
         _certificateConsent.Content =
-            "I understand that XRatio will add its installation CA to my Windows user trust store.";
+            ForPlatform(
+                "I understand that XRatio will add its installation CA to my Windows user trust store.",
+                "I understand that XRatio will add its installation CA to the trusted certificates of this computer.");
         ConfigureCheckBox(_certificateConsent);
         _certificateConsent.IsVisible = _certificates.Capability.IsSupported;
         _trustCertificate.Content = "Trust CA and enable";
@@ -85,7 +87,9 @@ public sealed partial class MainWindow
         };
         var https = BuildSettingsSection(
             "HTTPS interception",
-            "Trust is explicit and scoped to the current Windows user.",
+            ForPlatform(
+                "Trust is explicit and scoped to the current Windows user.",
+                "Trust is explicit, applies to this computer and asks for an administrator password."),
             BuildSettingsBody(
                 _certificateCapability,
                 _certificateStatus,
@@ -161,11 +165,13 @@ public sealed partial class MainWindow
         {
             await _certificates.RequestTrustAsync();
             await RefreshCertificateStatusAsync();
-            AddActivity("HTTPS interception enabled for the current Windows user.");
+            AddActivity(ForPlatform(
+                "HTTPS interception enabled for the current Windows user.",
+                "HTTPS interception enabled on this computer."));
         }
         catch (Exception exception)
         {
-            AddActivity($"Could not enable HTTPS: {exception.Message}");
+            ShowCertificateFailure($"Could not enable HTTPS: {exception.Message}");
         }
     }
 
@@ -173,7 +179,9 @@ public sealed partial class MainWindow
     {
         if (!await ConfirmDangerousActionAsync(
                 "Remove CA trust",
-                "Remove XRatio's CA from the current Windows user trust store? HTTPS tracker interception will stop.",
+                ForPlatform(
+                    "Remove XRatio's CA from the current Windows user trust store? HTTPS tracker interception will stop.",
+                    "Remove XRatio's CA from the trusted certificates of this computer? HTTPS tracker interception will stop."),
                 "Remove trust"))
             return;
         try
@@ -181,12 +189,20 @@ public sealed partial class MainWindow
             await _certificates.RemoveTrustAsync();
             _certificateConsent.IsChecked = false;
             await RefreshCertificateStatusAsync();
-            AddActivity("XRatio CA trust removed from the current Windows user.");
+            AddActivity(ForPlatform(
+                "XRatio CA trust removed from the current Windows user.",
+                "XRatio CA trust removed from this computer."));
         }
         catch (Exception exception)
         {
-            AddActivity($"Could not remove CA trust: {exception.Message}");
+            ShowCertificateFailure($"Could not remove CA trust: {exception.Message}");
         }
+    }
+
+    private void ShowCertificateFailure(string message)
+    {
+        AddActivity(message);
+        _certificateStatusDetail.Text = L(message);
     }
 
     private async Task RefreshCertificateStatusAsync()
@@ -213,7 +229,9 @@ public sealed partial class MainWindow
         _certificateStatus.Text = L(trusted ? "Trusted and enabled" : "Not trusted — HTTPS interception is off");
         _certificateStatus.Foreground = trusted ? XRatioPalette.Positive : XRatioPalette.Warning;
         _certificateStatusDetail.Text = L(trusted
-            ? "The installation CA is trusted for the current Windows user, so HTTPS tracker announces can be inspected."
+            ? ForPlatform(
+                "The installation CA is trusted for the current Windows user, so HTTPS tracker announces can be inspected.",
+                "The installation CA is trusted on this computer, so HTTPS tracker announces can be inspected.")
             : "HTTP interception still works. Trust the installation CA only if you need HTTPS tracker interception.");
         _certificateConsent.IsVisible = !trusted;
         _trustCertificate.IsVisible = !trusted;

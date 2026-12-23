@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using XRatio.Core.Torrents;
@@ -7,7 +8,7 @@ namespace XRatio.Desktop;
 /// <summary>
 /// Reads torrent names from qBittorrent's optional SQLite storage
 /// (torrents.db). The database belongs to another application, so it is only
-/// ever opened read-only, through the SQLite library that ships with Windows.
+/// ever opened read-only, through the SQLite library of the system.
 /// </summary>
 internal sealed class QbittorrentDatabase(string path)
 {
@@ -20,6 +21,27 @@ internal sealed class QbittorrentDatabase(string path)
     private const int OpenReadOnly = 0x1;
     private const int OpenUri = 0x40;
     private static readonly IntPtr Transient = new(-1);
+
+    static QbittorrentDatabase() => UseSystemSqlite(typeof(QbittorrentDatabase).Assembly);
+
+    /// <summary>
+    /// The imports name the library that ships with Windows. Other systems
+    /// provide the same functions under another name.
+    /// </summary>
+    internal static void UseSystemSqlite(Assembly assembly)
+    {
+        if (!OperatingSystem.IsWindows())
+            NativeLibrary.SetDllImportResolver(
+                assembly,
+                static (name, _, _) =>
+                    name == "winsqlite3" &&
+                    NativeLibrary.TryLoad(
+                        OperatingSystem.IsMacOS() ? "libsqlite3.dylib" : "libsqlite3.so.0",
+                        out var library)
+                        ? library
+                        : IntPtr.Zero);
+    }
+
     private readonly Dictionary<string, TorrentIdentity?> _metadata = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>();
     private (FileStamp Database, FileStamp Log)? _stamp;

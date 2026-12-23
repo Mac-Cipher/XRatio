@@ -303,7 +303,9 @@ public sealed partial class MainWindow
                 new GuideSection(
                     "HTTPS interception",
                     "The installation CA is used only to inspect HTTPS tracker traffic through the local proxy.",
-                    ["Enable HTTPS interception when needed, and remove CA trust when XRatio should no longer be trusted by the current Windows user."]),
+                    [ForPlatform(
+                    "Enable HTTPS interception when needed, and remove CA trust when XRatio should no longer be trusted by the current Windows user.",
+                    "Enable HTTPS interception when needed, and remove CA trust when XRatio should no longer be trusted by this computer.")]),
                 new GuideSection(
                     "Startup behavior",
                     "Configure whether XRatio starts with the user session and whether it opens minimized to the tray.",

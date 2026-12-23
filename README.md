@@ -1,14 +1,14 @@
 # XRatio
 
 [![GitHub](https://img.shields.io/badge/GitHub-Mac--Cipher-blue?style=for-the-badge&logo=github)](https://github.com/Mac-Cipher/XRatio)
-![Platform](https://img.shields.io/badge/Platform-Windows-brightgreen?style=for-the-badge&logo=windows)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-brightgreen?style=for-the-badge)
 ![Language](https://img.shields.io/badge/Language-C%23-purple?style=for-the-badge&logo=c-sharp)
 ![UI](https://img.shields.io/badge/UI-Avalonia-8B5CF6?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-GPL--3.0-green?style=for-the-badge)
 
 > A native control plane for tracker announce interception and controlled torrent simulation.
 
-XRatio is a Windows-first .NET 10 / Avalonia desktop application for people who need a clear, local view of tracker announces. It brings two deliberately separate workflows into one compact tool:
+XRatio is a .NET 10 / Avalonia desktop application for Windows and Linux, for people who need a clear, local view of tracker announces. It brings two deliberately separate workflows into one compact tool:
 
 - **Interception** — a local HTTP/HTTPS proxy inspired by [RatioGhost](https://github.com/ratioghost/ratioghost) sits between your torrent client and the tracker, changes the upload/download values sent in announces so the reported ratio can stay flat or increase, and leaves files and peer traffic untouched.
 - **Simulation** — a standalone engine inspired by [RatioMaster.NET](https://github.com/NikolayIT/RatioMaster.NET) reads a `.torrent` file and sends controlled tracker announces with your chosen client profile, upload/download speeds, progress, and counters; it does not transfer the real torrent files.
@@ -20,16 +20,18 @@ XRatio is a Windows-first .NET 10 / Avalonia desktop application for people who 
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mac-Cipher/XRatio/releases/latest"><strong>Download the latest Windows build</strong></a>
+  <a href="https://github.com/Mac-Cipher/XRatio/releases/latest"><strong>Download the latest version for Windows or Linux</strong></a>
   ·
   <a href="README.fr.md">Lire la documentation en français</a>
 </p>
 
-**Windows-first · Avalonia · .NET 10 · GPL-3.0**
+**Windows and Linux · Avalonia · .NET 10 · GPL-3.0**
 
 ## Install and configure a torrent client
 
 ### Install XRatio
+
+On Linux x64, download the `linux-x64.tar.gz` archive and follow [LINUX.md](LINUX.md). On Windows:
 
 1. Download `XRatio.exe` directly from [Releases](https://github.com/Mac-Cipher/XRatio/releases).
 2. Start `XRatio.exe`; it is self-contained and does not require extraction or a separate .NET installation.
@@ -104,7 +106,13 @@ Create and smoke-test the self-contained Windows package:
 .\scripts\smoke-win-x64.ps1
 ```
 
-`.\scripts\release-win-x64.ps1 -NotesFile notes.md -Publish` tests, packages and publishes a Windows release from this computer when hosted runners are unavailable.
+Create the Linux x64 archive, from any system with bsdtar:
+
+```powershell
+.\scripts\package-linux-x64.ps1
+```
+
+`.\scripts\release.ps1 -NotesFile notes.md -Publish` tests, packages and publishes both the Windows and Linux builds from this computer when hosted runners are unavailable.
 
 Tagged Windows releases are Authenticode-signed in CI when the repository provides both `XRATIO_CODESIGN_PFX_BASE64` and `XRATIO_CODESIGN_PFX_PASSWORD`. When both secrets are absent, CI produces an unsigned package with a warning; configuring only one secret fails the build. For a local package, pass an approved code-signing certificate to `scripts\package-win-x64.ps1` with `-SigningPfxPath` and `-SigningPfxPassword`. To validate and package an existing release tag without replacing published assets, manually run Build and Release on `master` with `release_tag` set to that tag.
 
@@ -122,7 +130,7 @@ src/XRatio.Core        shared announce, torrent, simulation, and settings logic
 src/XRatio.Proxy       local HTTP/HTTPS proxy and redacted activity logging
 src/XRatio.Desktop     Avalonia desktop shell, tray, themes, localization, and platform trust
 tests-dotnet            Core, Proxy, and Desktop test suites
-scripts                 Windows packaging and smoke-test entry points
+scripts                 Windows and Linux packaging and smoke-test entry points
 ```
 
 ## Responsible use

@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         _onboardingClose.Tag = "OnboardingClose";
         _onboardingClose.Content = BuildCloseGlyph(CloseGlyphSize);
         ConfigureGuideButton(_onboardingClose);
-        _onboardingClose.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        _onboardingClose.FontFamily = DesktopTypography.IconFamily;
         _onboardingClose.FontSize = 13;
         _onboardingClose.Foreground = XRatioPalette.ReferenceMuted;
         _onboardingClose.Click += async (_, _) => await DismissOnboardingAsync();

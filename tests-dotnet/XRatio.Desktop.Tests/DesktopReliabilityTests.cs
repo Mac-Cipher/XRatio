@@ -68,6 +68,23 @@ public sealed class DesktopReliabilityTests
     }
 
     [Fact]
+    public void TrayIcon_IsCreatedInTheSystem()
+    {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(TrayIcon_IsCreatedInTheSystemCore);
+    }
+
+    private static void TrayIcon_IsCreatedInTheSystemCore()
+    {
+        // A tray icon object alone shows nothing: the hidden window would then
+        // have no visible way back.
+        using var tray = ((App)Application.Current!).CreateTrayIcon(
+            CreateWindow(new TrackingStore(), static () => { }));
+
+        Assert.NotNull(tray.NativeMenuExporter);
+    }
+
+    [Fact]
     public void ExitStillCompletesWhenSavingFails()
     {
         if (OperatingSystem.IsWindows())

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
@@ -126,7 +127,9 @@ public sealed partial class MainWindow
         SetTooltip(_minimumPeers, "Minimum incomplete peers required before ratio shaping adds calculated upload.");
         SetTooltip(_onlyTrackers, "Blocks non-tracker traffic so XRatio stays focused on tracker announce requests.");
         SetTooltip(_onlyLocal, "Keeps the proxy bound to localhost. This required security boundary cannot be disabled.");
-        SetTooltip(_proxyDebugLogging, "Writes redacted proxy diagnostics to %APPDATA%\\XRatio\\proxy_debug.log. Log files are retained for up to 7 days and rotated at 1 MiB. Enable only while troubleshooting.");
+        SetTooltip(_proxyDebugLogging, ForPlatform(
+            "Writes redacted proxy diagnostics to %APPDATA%\\XRatio\\proxy_debug.log. Log files are retained for up to 7 days and rotated at 1 MiB. Enable only while troubleshooting.",
+            "Writes redacted proxy diagnostics to ~/.config/XRatio/proxy_debug.log. Log files are retained for up to 7 days and rotated at 1 MiB. Enable only while troubleshooting."));
         SetTooltip(_downloadRatioMin, "Lower bound for upload credited per actual download during announce shaping.");
         SetTooltip(_downloadRatioMax, "Upper bound for upload credited per actual download during announce shaping.");
         SetTooltip(_uploadRatioMin, "Lower bound for the upload multiplier applied to actual upload.");
@@ -139,10 +142,16 @@ public sealed partial class MainWindow
         SetTooltip(_accentColor, "Changes the interface accent color without changing proxy behavior.");
         SetTooltip(_trayIconStyle, "Chooses whether the notification-area icon uses color states or monochrome.");
         SetTooltip(_languageMode, "Changes the language used by the XRatio interface.");
-        SetTooltip(_autoStart, "Starts XRatio automatically with your Windows session.");
-        SetTooltip(_showTrayIcon, "Keeps an XRatio icon in the Windows notification area.");
+        SetTooltip(_autoStart, ForPlatform(
+            "Starts XRatio automatically with your Windows session.",
+            "Starts XRatio automatically with your session."));
+        SetTooltip(_showTrayIcon, ForPlatform(
+            "Keeps an XRatio icon in the Windows notification area.",
+            "Keeps an XRatio icon in the notification area, when your desktop has one."));
         SetTooltip(_startMinimized, "Starts XRatio hidden in the notification area instead of opening the main window.");
-        SetTooltip(_certificateConsent, "Confirms that XRatio may add its local CA to the current Windows user's trust store for HTTPS interception.");
+        SetTooltip(_certificateConsent, ForPlatform(
+            "Confirms that XRatio may add its local CA to the current Windows user's trust store for HTTPS interception.",
+            "Confirms that XRatio may add its local CA to the trusted certificates of this computer for HTTPS interception."));
         SetTooltip(_settingsResetAction, "Restores configurable settings to their defaults. Tracked torrents, statistics, onboarding progress and simulation sessions are preserved.");
         // Keep this action on the native arrow cursor. The compact button
         // reveals its text on hover, so the tooltip remains supplemental and
@@ -295,19 +304,7 @@ public sealed partial class MainWindow
             row.BorderThickness = new Thickness(0);
             row.CornerRadius = new CornerRadius(10);
 
-            foreach (var text in Descendants(row).OfType<TextBlock>())
-            {
-                if (text.Tag is "OnboardingChecklistStatus" or
-                    "OnboardingChecklistAction" or
-                    "OnboardingChecklistProgress")
-                    continue;
-
-                text.Foreground = text.Tag switch
-                {
-                    "NavIcon" => selected ? XRatioPalette.Accent : XRatioPalette.Muted,
-                    _ => selected ? XRatioPalette.Accent : XRatioPalette.Ink
-                };
-            }
+            ColorNavigation(row, selected);
         }
 
         foreach (var tab in _tabs.Items.OfType<TabItem>())
@@ -330,16 +327,25 @@ public sealed partial class MainWindow
                     row.CornerRadius = new CornerRadius(10);
                 }
 
-                foreach (var text in Descendants(header).OfType<TextBlock>())
-                {
-                    text.Foreground = text.Tag switch
-                    {
-                        "NavIcon" => selected ? XRatioPalette.Accent : XRatioPalette.Muted,
-                        _ => selected ? XRatioPalette.Accent : XRatioPalette.Ink
-                    };
-                }
-
+                ColorNavigation(header, selected);
             }
+        }
+    }
+
+    private static void ColorNavigation(Control root, bool selected)
+    {
+        var iconBrush = selected ? XRatioPalette.Accent : XRatioPalette.Muted;
+        foreach (var control in Descendants(root))
+        {
+            if (control is Shape { Tag: "NavIcon" } icon)
+                icon.Stroke = iconBrush;
+            else if (control is TextBlock text &&
+                     text.Tag is not ("OnboardingChecklistStatus" or
+                         "OnboardingChecklistAction" or
+                         "OnboardingChecklistProgress"))
+                text.Foreground = Equals(text.Tag, "NavIcon")
+                    ? iconBrush
+                    : selected ? XRatioPalette.Accent : XRatioPalette.Ink;
         }
     }
 }

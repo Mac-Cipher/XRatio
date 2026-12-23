@@ -31,7 +31,7 @@ internal sealed class LinuxAutostartService : IAutostartService
 
     public PlatformCapability Capability { get; } = new(
         true,
-        "Linux XDG autostart desktop entry (tested under Ubuntu 20.04 WSL; full desktop integration remains unverified).");
+        "Linux XDG autostart entry for your desktop session.");
 
     public async Task<bool> IsEnabledAsync(CancellationToken cancellationToken = default)
     {

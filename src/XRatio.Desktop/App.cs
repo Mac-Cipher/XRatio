@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 using XRatio.Core.Configuration;
 using XRatio.Core.Platform;
 using XRatio.Core.Simulation;
@@ -16,6 +17,7 @@ namespace XRatio.Desktop;
 public sealed class App : Application
 {
     private TrayIcon? _trayIcon;
+    private readonly CancellationTokenSource _trayMonitorCancellation = new();
     private WindowIcon? _colorTrayIcon;
     private WindowIcon? _monochromeTrayIcon;
     private WindowIcon? _stopTrayIcon;
@@ -71,15 +73,22 @@ public sealed class App : Application
                 simulationStore);
             desktop.MainWindow = window;
             Program.StartActivationListener(window);
-            // The Windows tray path is validated end-to-end. Keep non-Windows
-            // backends window-only until their native tray integration is tested.
-            if (ShouldCreateTrayIcon(OperatingSystem.IsWindows()))
+            if (ShouldCreateTrayIcon(OperatingSystem.IsWindows(), OperatingSystem.IsLinux()))
                 _trayIcon = CreateTrayIcon(window);
+            // Linux desktops may have no notification area, or lose it while
+            // XRatio runs. The window only hides while one is present.
+            if (OperatingSystem.IsLinux())
+                _ = LinuxTrayMonitor.WatchAsync(
+                    LinuxTrayMonitor.ProbeAsync,
+                    available => Dispatcher.UIThread.Post(() =>
+                        window.SetTrayAvailability(available && _trayIcon?.NativeMenuExporter is not null)),
+                    _trayMonitorCancellation.Token);
+            desktop.Exit += (_, _) => _trayMonitorCancellation.Cancel();
         }
         base.OnFrameworkInitializationCompleted();
     }
 
-    private TrayIcon CreateTrayIcon(MainWindow window)
+    internal TrayIcon CreateTrayIcon(MainWindow window)
     {
         var tray = new TrayIcon
         {
@@ -93,7 +102,7 @@ public sealed class App : Application
                 window.IsProxyPaused,
                 window.CurrentLanguage),
             Menu = BuildTrayMenu(window),
-            IsVisible = window.IsTrayIconEnabled
+            IsVisible = window.WantsTrayIcon
         };
         window.RuntimeStateChanged += (isRunning, isPaused) =>
         {
@@ -103,7 +112,7 @@ public sealed class App : Application
                 isPaused,
                 window.UseMonochromeTrayIcon,
                 window.IsUpdateAvailable);
-            tray.IsVisible = window.IsTrayIconEnabled;
+            tray.IsVisible = window.WantsTrayIcon;
         };
         window.UpdateAvailabilityChanged += updateAvailable =>
         {
@@ -112,7 +121,7 @@ public sealed class App : Application
                 window.IsProxyPaused,
                 window.UseMonochromeTrayIcon,
                 updateAvailable);
-            tray.IsVisible = window.IsTrayIconEnabled;
+            tray.IsVisible = window.WantsTrayIcon;
         };
         window.LanguageChanged += language =>
         {
@@ -122,6 +131,8 @@ public sealed class App : Application
                 language);
         };
         tray.Clicked += (_, _) => window.ShowFromTray();
+        // The system icon only exists once it is attached to the application.
+        TrayIcon.SetIcons(this, [tray]);
         return tray;
     }
 
@@ -194,5 +205,5 @@ public sealed class App : Application
         };
     }
 
-    internal static bool ShouldCreateTrayIcon(bool isWindows) => isWindows;
+    internal static bool ShouldCreateTrayIcon(bool isWindows, bool isLinux) => isWindows || isLinux;
 }

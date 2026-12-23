@@ -8,8 +8,8 @@ public sealed class UpdateCheckerTests
     [Fact]
     public void VersionMetadata_UsesTheProductVersion()
     {
-        Assert.Equal("1.0.3", AppVersion.Current);
-        Assert.Equal("v1.0.3", AppVersion.Display);
+        Assert.Equal("1.0.4", AppVersion.Current);
+        Assert.Equal("v1.0.4", AppVersion.Display);
     }
 
     [Fact]
@@ -55,6 +55,30 @@ public sealed class UpdateCheckerTests
             "https://github.com/Mac-Cipher/XRatio/releases/download/v0.2.0/XRatio.exe.sha256",
             result.ExecutableChecksumUri?.ToString());
         Assert.Null(result.Error);
+
+        // The same release has nothing to install on Linux.
+        Assert.False(UpdateChecker.ParseRelease("0.1.1", document.RootElement, linux: true).IsUpdateAvailable);
+    }
+
+    [Fact]
+    public void ParseRelease_OffersTheLinuxArchiveOnLinux()
+    {
+        const string archive =
+            "https://github.com/Mac-Cipher/XRatio/releases/download/v0.2.0/XRatio-0.2.0-linux-x64.tar.gz";
+        using var document = JsonDocument.Parse($$"""
+            {
+              "tag_name": "v0.2.0",
+              "assets": [
+                { "name": "XRatio-0.2.0-linux-x64.tar.gz", "browser_download_url": "{{archive}}" }
+              ]
+            }
+            """);
+
+        var result = UpdateChecker.ParseRelease("0.1.1", document.RootElement, linux: true);
+
+        Assert.True(result.IsUpdateAvailable);
+        Assert.Equal(archive, result.DownloadUri?.ToString());
+        Assert.Null(result.ExecutableDownloadUri);
     }
 
     [Fact]

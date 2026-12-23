@@ -29,12 +29,10 @@ internal sealed class TorrentNameCatalog
             ? GetDefaultDirectories().Select(path =>
                 Path.Combine(Path.GetDirectoryName(path)!, QbittorrentDatabase.FileName))
             : [];
-        _databases = OperatingSystem.IsWindows()
-            ? databases.Select(Path.GetFullPath)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(path => new QbittorrentDatabase(path))
-                .ToArray()
-            : [];
+        _databases = databases.Select(Path.GetFullPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => new QbittorrentDatabase(path))
+            .ToArray();
         _directories = (directories ?? GetDefaultDirectories())
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(Path.GetFullPath)
@@ -90,10 +88,9 @@ internal sealed class TorrentNameCatalog
                     nextNames.TryAdd(id, identity.Name);
             }
         }
-        if (OperatingSystem.IsWindows())
-            foreach (var database in _databases)
-                foreach (var (hash, name) in database.ReadNames())
-                    nextNames.TryAdd(hash, name);
+        foreach (var database in _databases)
+            foreach (var (hash, name) in database.ReadNames())
+                nextNames.TryAdd(hash, name);
 
         foreach (var stale in _files.Keys.Where(path => !currentFiles.Contains(path)).ToArray())
             _files.Remove(stale);
@@ -176,11 +173,13 @@ internal sealed class TorrentNameCatalog
         if (!string.IsNullOrWhiteSpace(roaming))
             yield return Path.Combine(roaming, "qBittorrent", "BT_backup");
 
-        // Keep the catalogue useful for qBittorrent's standard Linux profile
-        // when the same desktop surface is run outside Windows.
+        // Linux: the standard profile, then the one of the Flatpak package.
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (!string.IsNullOrWhiteSpace(userProfile))
-            yield return Path.Combine(userProfile, ".local", "share", "qBittorrent", "BT_backup");
+        if (OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(userProfile))
+            yield break;
+        yield return Path.Combine(userProfile, ".local", "share", "qBittorrent", "BT_backup");
+        yield return Path.Combine(
+            userProfile, ".var", "app", "org.qbittorrent.qBittorrent", "data", "qBittorrent", "BT_backup");
     }
 
     private sealed record CachedIdentity(FileStamp Stamp, string? Name, string? InfoHashHex)
