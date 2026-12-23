@@ -24,7 +24,7 @@
 .speed-label output { font-weight: 600; color: #1d4ed8; white-space: nowrap; }
 #demo-speed { width: 100%; margin: 0; min-height: 30px; accent-color: #1d4ed8; cursor: pointer; }
 #demo-speed:focus-visible { outline: 3px solid #0071e3; outline-offset: 3px; }
-.speed-scale { display: flex; justify-content: space-between; font-size: 10px; color: #5c6b7e; }
+.speed-scale { display: flex; justify-content: space-between; font-size: 11px; color: #5c6b7e; }
 .demo-counters { display: grid; grid-template-columns: 1fr 1fr; margin-block: 25px; gap: 20px; }
 .demo-counters>div { display: grid; gap: 7px; }
 .demo-counters span { font-size: 11px; color: #5c6b7e; }
@@ -44,10 +44,10 @@
 .tracker-header>strong { display: flex; align-items: center; gap: 7px; font-size: 20px; letter-spacing: -.6px; font-weight: 600; }
 .tracker-mark { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 6px; background: #c5f1da; color: #171a20; font-size: 19px; font-weight: 500; }
 .tracker-word { color: #a7aebc; font-size: 11px; font-weight: 400; letter-spacing: 0; }
-.tracker-header>span { font-size: 10px; color: #bac2ce; }
+.tracker-header>span { font-size: 11px; color: #bac2ce; }
 .tracker-account { display: flex; gap: 9px; align-items: center; margin-top: 20px; font-size: 11px; color: #c5cbd5; flex-wrap: wrap; }
-.avatar { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: #303641; font-size: 10px; }
-.tracker-badge { margin-left: auto; font-size: 10px; color: #e9c781; }
+.avatar { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: #303641; font-size: 11px; }
+.tracker-badge { margin-left: auto; font-size: 11px; color: #e9c781; }
 .tracker-badge.positive { color: #80dfad; }
 .tracker-ratio-label { margin-top: 25px; color: #bac2ce; font-size: 12px; }
 .tracker-ratio { margin-top: 5px; font-size: 70px; letter-spacing: -3px; line-height: 1.15; font-weight: 600; color: #b6edcf; }
@@ -55,12 +55,12 @@
 .ratio-history svg { width: 100%; height: 90px; display: block; }
 .chart-grid { stroke: #353b46; fill: none; stroke-width: .7; }
 #ratio-line { stroke: #8ae4b4; stroke-width: 2.5; fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.ratio-history>span { display: flex; justify-content: space-between; color: #a7aebc; font-size: 9px; margin-top: 6px; }
+.ratio-history>span { display: flex; justify-content: space-between; color: #a7aebc; font-size: 11px; margin-top: 6px; }
 .tracker-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 24px; }
 .tracker-totals>div { display: grid; gap: 7px; }
-.tracker-totals span { font-size: 10px; color: #bac2ce; }
+.tracker-totals span { font-size: 11px; color: #bac2ce; }
 .tracker-totals strong { font-size: 19px; font-weight: 500; }
-.tracker-footer { margin-top: 23px; padding-top: 16px; border-top: 1px solid #353b46; display: flex; justify-content: space-between; gap: 10px; font-size: 9px; color: #a7aebc; }
+.tracker-footer { margin-top: 23px; padding-top: 16px; border-top: 1px solid #353b46; display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: #a7aebc; }
 .demo-counters, .speed-label output { font-variant-numeric: tabular-nums; }
 .demo-explanation { max-width: 850px; color: var(--secondary); font-size: 12px; line-height: 1.7; margin: 24px auto 0; text-align: center; }
 .demo-explanation strong { color: #424245; font-weight: 600; }
@@ -168,7 +168,7 @@
   .demo-titlebar { padding: 16px 20px; }
   .demo-torrent { padding: 13px; }
   .demo-torrent strong { font-size: 11px; }
-  .demo-torrent span { font-size: 10px; }
+  .demo-torrent span { font-size: 11px; }
   .demo-counters strong { font-size: 23px; }
   .demo-announce { flex-basis: 100%; text-align: left; min-height: 32px; padding: 4px 0; }
   .demo-event { margin-top: 12px; }
@@ -178,7 +178,7 @@
   .message-flow { margin-top: 43px; gap: 9px; }
   .message-flow>div { width: 90px; gap: 10px; }
   .message-flow strong { font-size: 15px; }
-  .message-flow small { font-size: 10px; line-height: 1.6; }
+  .message-flow small { font-size: 11px; line-height: 1.6; }
   .message-flow img { width: 42px; height: 42px; border-radius: 9px; }
   .flow-symbol { font-size: 30px; height: 42px; line-height: 42px; }
   .flow-connection { margin: -70px 0 0; min-width: 8px; }
