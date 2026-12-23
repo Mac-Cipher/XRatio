@@ -182,6 +182,9 @@ public sealed partial class MainWindow
                 await RunExitStepAsync(PersistSessionTotalsAsync);
             }
             await RunExitStepAsync(StopAllSimulationsAsync);
+            // Sessions kept transferring until they stopped: save the final totals.
+            if (_simulationsLoaded)
+                await RunExitStepAsync(PersistSimulationsAsync);
             if (_certificates is IDisposable disposableCertificates)
                 disposableCertificates.Dispose();
         }
@@ -361,10 +364,13 @@ public sealed partial class MainWindow
             var processed = 0;
             while (processed < ProxyActivityBatchSize && _pendingProxyActivities.TryDequeue(out var activity))
             {
+                if (activity.Disposition == AnnounceDisposition.BlockedUntrustedHttps)
+                    ShowHttpsBlocked(activity.Target?.Host);
                 var disposition = activity.Disposition.ToString();
                 AddActivity(
                     $"{disposition}: {activity.Message}",
-                    activity.Disposition == AnnounceDisposition.RejectedInvalid
+                    activity.Disposition is AnnounceDisposition.RejectedInvalid or
+                        AnnounceDisposition.BlockedUntrustedHttps
                         ? ActivityLevel.Warning
                         : ActivityLevel.Info,
                     "Proxy",

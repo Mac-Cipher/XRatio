@@ -29,6 +29,19 @@ public sealed record SavedSimulationSession
     public double? MaximumRatio { get; init; }
     public string? ProxyAddress { get; init; }
     public string? ProxyUsername { get; init; }
+    public long? UploadedBytes { get; init; }
+    public long? DownloadedBytes { get; init; }
+
+    /// <summary>Null for sessions saved before progress was recorded.</summary>
+    [JsonIgnore]
+    public SimulationProgress? Progress =>
+        UploadedBytes is { } uploaded && DownloadedBytes is { } downloaded
+            ? new SimulationProgress(uploaded, downloaded)
+            : null;
+
+    /// <summary>The same session without its progress, to compare configurations.</summary>
+    public SavedSimulationSession WithoutProgress() =>
+        this with { UploadedBytes = null, DownloadedBytes = null };
 
     public SimulationOptions ToOptions()
     {
@@ -67,8 +80,12 @@ public sealed record SavedSimulationSession
         }.Validate();
     }
 
-    public static SavedSimulationSession FromOptions(SimulationOptions options) => new()
+    public static SavedSimulationSession FromOptions(
+        SimulationOptions options,
+        SimulationProgress? progress = null) => new()
     {
+        UploadedBytes = progress?.Uploaded,
+        DownloadedBytes = progress?.Downloaded,
         TorrentPath = options.Torrent.SourcePath,
         Tracker = options.Tracker.AbsoluteUri,
         AccountName = NormalizeAccountName(options.AccountName),
@@ -112,6 +129,7 @@ public sealed class SimulationSessionStore
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 16
     };
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly string _path;
 
     public SimulationSessionStore(string profileDirectory)
@@ -143,7 +161,7 @@ public sealed class SimulationSessionStore
                 if (sessions.Count > MaximumSavedSessions)
                     throw new InvalidDataException("The saved simulation sessions file contains too many entries.");
 
-                var distinct = sessions.Distinct().ToArray();
+                var distinct = sessions.DistinctBy(session => session.WithoutProgress()).ToArray();
                 if (candidate.Equals(_path, StringComparison.OrdinalIgnoreCase) && distinct.Length != sessions.Count)
                     await SaveAsync(distinct, cancellationToken).ConfigureAwait(false);
                 return distinct;
@@ -164,6 +182,8 @@ public sealed class SimulationSessionStore
         if (sessions.Count > MaximumSavedSessions)
             throw new ArgumentOutOfRangeException(nameof(sessions), "Too many saved simulation sessions.");
 
+        // Progress is saved in the background, so saves can overlap.
+        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var temporary = _path + ".tmp";
         try
         {
@@ -172,7 +192,7 @@ public sealed class SimulationSessionStore
             {
                 await JsonSerializer.SerializeAsync(
                     stream,
-                    sessions.Distinct().ToArray(),
+                    sessions.DistinctBy(session => session.WithoutProgress()).ToArray(),
                     JsonOptions,
                     cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -186,8 +206,15 @@ public sealed class SimulationSessionStore
         }
         finally
         {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
+            try
+            {
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+            finally
+            {
+                _saveGate.Release();
+            }
         }
     }
 }

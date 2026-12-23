@@ -13,6 +13,16 @@ public sealed class SimulationCounters
         Left = totalSize - Downloaded;
     }
 
+    /// <summary>Resumes from saved counters, limited to what the torrent allows.</summary>
+    public SimulationCounters(long totalSize, SimulationProgress progress)
+        : this(totalSize, 0)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        Uploaded = Math.Max(0, progress.Uploaded);
+        Downloaded = Math.Clamp(progress.Downloaded, 0, totalSize);
+        Left = totalSize - Downloaded;
+    }
+
     public long TotalSize { get; }
     public long Uploaded { get; private set; }
     public long Downloaded { get; private set; }

@@ -117,6 +117,9 @@ public sealed record SimulationOptions
     }
 }
 
+/// <summary>Transfer totals kept when a session is saved and restored.</summary>
+public sealed record SimulationProgress(long Uploaded, long Downloaded);
+
 public sealed record SimulationProxyOptions
 {
     public Uri? Address { get; init; }
@@ -191,4 +194,8 @@ public sealed record TrackerAnnounce(
     ClientProfile Client,
     SimulationProxyOptions Proxy);
 
+/// <param name="IntervalSeconds">Delay requested by the tracker, or 0 when it gave none.</param>
+/// <param name="Seeders">Complete peers.</param>
+/// <param name="Leechers">Incomplete peers.</param>
+/// <param name="Warning">Optional tracker warning.</param>
 public sealed record TrackerAnnounceResult(int IntervalSeconds, int Seeders, int Leechers, string? Warning = null);

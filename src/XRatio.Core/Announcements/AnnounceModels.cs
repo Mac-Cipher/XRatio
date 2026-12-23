@@ -5,7 +5,8 @@ public enum AnnounceDisposition
     Forwarded,
     Rewritten,
     BlockedNonTracker,
-    RejectedInvalid
+    RejectedInvalid,
+    BlockedUntrustedHttps
 }
 
 public sealed record AnnounceTransformResult(

@@ -15,12 +15,26 @@ internal sealed class TorrentNameCatalog
     private readonly object _gate = new();
     private readonly object _refreshGate = new();
     private readonly IReadOnlyList<string> _directories;
+    private readonly IReadOnlyList<QbittorrentDatabase> _databases;
     private readonly Dictionary<string, CachedIdentity> _files = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastRefresh = DateTimeOffset.MinValue;
 
-    public TorrentNameCatalog(IEnumerable<string>? directories = null)
+    public TorrentNameCatalog(
+        IEnumerable<string>? directories = null,
+        IEnumerable<string>? databases = null)
     {
+        // qBittorrent keeps torrents.db beside its BT_backup folder.
+        databases ??= directories is null
+            ? GetDefaultDirectories().Select(path =>
+                Path.Combine(Path.GetDirectoryName(path)!, QbittorrentDatabase.FileName))
+            : [];
+        _databases = OperatingSystem.IsWindows()
+            ? databases.Select(Path.GetFullPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => new QbittorrentDatabase(path))
+                .ToArray()
+            : [];
         _directories = (directories ?? GetDefaultDirectories())
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(Path.GetFullPath)
@@ -67,8 +81,19 @@ internal sealed class TorrentNameCatalog
             }
 
             if (identity.Name is not null && identity.InfoHashHex is not null)
+            {
                 nextNames[identity.InfoHashHex] = identity.Name;
+                // Files are named after the torrent id, which is the hash
+                // announced for BitTorrent v2 torrents.
+                var id = Path.GetFileNameWithoutExtension(path);
+                if (id.Length == 40 && id.All(char.IsAsciiHexDigit))
+                    nextNames.TryAdd(id, identity.Name);
+            }
         }
+        if (OperatingSystem.IsWindows())
+            foreach (var database in _databases)
+                foreach (var (hash, name) in database.ReadNames())
+                    nextNames.TryAdd(hash, name);
 
         foreach (var stale in _files.Keys.Where(path => !currentFiles.Contains(path)).ToArray())
             _files.Remove(stale);
