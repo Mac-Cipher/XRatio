@@ -207,6 +207,9 @@ public sealed partial class MainWindow
 
         var trusted = await _certificates.IsTrustedAsync();
         _certificateTrusted = trusted;
+        if (trusted)
+            _blockedHttpsHost = null;
+        RefreshHttpsBlockedBanner();
         _certificateStatus.Text = L(trusted ? "Trusted and enabled" : "Not trusted — HTTPS interception is off");
         _certificateStatus.Foreground = trusted ? XRatioPalette.Positive : XRatioPalette.Warning;
         _certificateStatusDetail.Text = L(trusted

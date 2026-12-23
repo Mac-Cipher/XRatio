@@ -133,7 +133,7 @@ public sealed class TrackerClient : ITrackerClient, IDisposable
             if (!string.IsNullOrWhiteSpace(parsed.FailureReason))
                 throw new InvalidOperationException($"Tracker rejected the announce: {parsed.FailureReason}");
             return new TrackerAnnounceResult(
-                Math.Clamp(parsed.Interval ?? 1800, 30, 7200),
+                parsed.Interval is > 0 and var interval ? Math.Clamp(interval, 30, 86400) : 0,
                 Math.Max(0, parsed.Complete ?? 0),
                 Math.Max(0, parsed.Incomplete ?? 0));
         }

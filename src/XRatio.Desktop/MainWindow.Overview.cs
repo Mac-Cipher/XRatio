@@ -202,6 +202,11 @@ public sealed partial class MainWindow
                 }, column: 1)
             }
         };
+        var alerts = new StackPanel
+        {
+            Spacing = 10,
+            Children = { _startupFailureBanner, BuildHttpsBlockedBanner() }
+        };
         var onboarding = BuildOverviewOnboardingCard();
         var content = new Grid
         {
@@ -215,14 +220,14 @@ public sealed partial class MainWindow
             RowSpacing = 14,
             Children =
             {
-                Place(_startupFailureBanner, column: 0),
+                Place(alerts, column: 0),
                 Place(runtime, row: 1, column: 0),
                 Place(modes, row: 1, column: 1),
                 Place(trust, row: 2, column: 0),
                 Place(onboarding, row: 3, column: 0)
             }
         };
-        Grid.SetColumnSpan(_startupFailureBanner, 2);
+        Grid.SetColumnSpan(alerts, 2);
         Grid.SetColumnSpan(trust, 2);
         Grid.SetColumnSpan(onboarding, 2);
         UpdateOverviewMetrics();
@@ -232,6 +237,63 @@ public sealed partial class MainWindow
         _overviewScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         _overviewScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         return BuildTabLayout("Overview", "Current runtime status.", _overviewScroller);
+    }
+
+    private Border BuildHttpsBlockedBanner()
+    {
+        _httpsBlockedTitle.Text = "HTTPS trackers are blocked";
+        _httpsBlockedTitle.FontSize = 14;
+        _httpsBlockedTitle.FontWeight = FontWeight.SemiBold;
+        _httpsBlockedTitle.Foreground = XRatioPalette.Warning;
+        _httpsBlockedDetail.FontSize = 12;
+        _httpsBlockedDetail.Foreground = XRatioPalette.Ink;
+        _httpsBlockedDetail.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        var openPlatform = CreateButton("Open Platform", ButtonTone.Primary, 128);
+        openPlatform.VerticalAlignment = VerticalAlignment.Center;
+        openPlatform.Click += (_, _) => SelectTabAndReveal(5, _certificateStatus);
+        _httpsBlockedBanner.Tag = "HttpsBlockedBanner";
+        _httpsBlockedBanner.Background = XRatioPalette.SurfaceRaised;
+        _httpsBlockedBanner.BorderBrush = XRatioPalette.Warning;
+        _httpsBlockedBanner.BorderThickness = new Thickness(1);
+        _httpsBlockedBanner.CornerRadius = new CornerRadius(7);
+        _httpsBlockedBanner.Padding = new Thickness(14, 12);
+        _httpsBlockedBanner.IsVisible = false;
+        _httpsBlockedBanner.Child = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 16,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 3,
+                    Children = { _httpsBlockedTitle, _httpsBlockedDetail }
+                },
+                Place(openPlatform, column: 1)
+            }
+        };
+        return _httpsBlockedBanner;
+    }
+
+    /// <summary>
+    /// Explains why HTTPS trackers fail. The client only shows a connection
+    /// error, so without this the cause stays invisible to the user.
+    /// </summary>
+    private void ShowHttpsBlocked(string? host)
+    {
+        if (!string.IsNullOrWhiteSpace(host))
+            _blockedHttpsHost = host;
+        RefreshHttpsBlockedBanner();
+    }
+
+    private void RefreshHttpsBlockedBanner()
+    {
+        _httpsBlockedBanner.IsVisible = _blockedHttpsHost is not null && !_certificateTrusted;
+        if (_blockedHttpsHost is not null)
+            _httpsBlockedDetail.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                L("{0} uses HTTPS. Approve the local certificate to intercept it. Until then its announces are blocked, so your real statistics are never sent."),
+                _blockedHttpsHost);
     }
 
     private Control BuildOverviewOnboardingCard()

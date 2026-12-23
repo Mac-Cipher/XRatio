@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
     private const double UpdateIndicatorTransitionMilliseconds = 170;
     private const int ProxyActivityBatchSize = 128;
     private static readonly TimeSpan ExitStepTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan SimulationSaveInterval = TimeSpan.FromMinutes(1);
     private static readonly string[] ByteSuffixes = ["B", "KB", "MB", "GB", "TB"];
 
     private readonly ISettingsStore _store;
@@ -76,6 +77,9 @@ public sealed partial class MainWindow : Window
     private readonly Border _statusIndicator = new();
     private readonly Border _overviewProxyIndicator = new();
     private readonly Border _startupFailureBanner = new();
+    private readonly Border _httpsBlockedBanner = new();
+    private readonly TextBlock _httpsBlockedTitle = new();
+    private readonly TextBlock _httpsBlockedDetail = new();
     private readonly TextBlock _startupFailureTitle = new();
     private readonly TextBlock _startupFailureDetail = new();
     private readonly Button _toggle = new();
@@ -233,6 +237,9 @@ public sealed partial class MainWindow : Window
     private bool _exiting;
     private bool _exitStarted;
     private bool _simulationsLoaded;
+    private int _simulationEnded;
+    private DateTimeOffset _nextSimulationSave;
+    private string? _blockedHttpsHost;
     private bool _torrentNamesRefreshing;
     private bool _paused;
     private bool _sessionPersisted;

@@ -158,6 +158,133 @@ public sealed class HttpsMitmTests
             StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Connect_InterceptsHttpsTrackerOnCustomPort(bool onlyTrackerTraffic)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var certificates = new TestCertificateAuthority();
+        using var outbound = new RecordingHandler();
+        var tracker = new TcpListener(IPAddress.Loopback, 0);
+        tracker.Start();
+        try
+        {
+            var trackerPort = ((IPEndPoint)tracker.LocalEndpoint).Port;
+            var proxyPort = ReservePort();
+            await using var proxy = new HttpProxyServer(
+                new AnnounceTransformer(),
+                () => new XRatioSettings { ListenPort = proxyPort, OnlyTrackerTraffic = onlyTrackerTraffic },
+                certificates,
+                outbound);
+            await proxy.StartAsync(timeout.Token);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, proxyPort, timeout.Token);
+            await using var network = client.GetStream();
+            await network.WriteAsync(
+                Encoding.ASCII.GetBytes($"CONNECT 127.0.0.1:{trackerPort} HTTP/1.1\r\n\r\n"), timeout.Token);
+            Assert.StartsWith("HTTP/1.1 200", await ReadHeadersAsync(network, timeout.Token), StringComparison.Ordinal);
+            using var tls = new SslStream(
+                network, true, (_, certificate, _, _) => ValidateWithTestRoot(certificate, certificates.Root));
+            await tls.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions
+                {
+                    TargetHost = "tracker.test",
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                },
+                timeout.Token);
+            await tls.WriteAsync(
+                Encoding.ASCII.GetBytes(
+                    "GET /announce?info_hash=abc&downloaded=50&uploaded=20&left=0 HTTP/1.1\r\n" +
+                    $"Host: tracker.test:{trackerPort}\r\n\r\n"),
+                timeout.Token);
+
+            Assert.StartsWith("HTTP/1.1 200", await ReadHeadersAsync(tls, timeout.Token), StringComparison.Ordinal);
+            Assert.Equal("https", outbound.ObservedTarget!.Scheme);
+            Assert.Equal("tracker.test", outbound.ObservedTarget.Host);
+            Assert.Equal(trackerPort, outbound.ObservedTarget.Port);
+            Assert.Contains("downloaded=0", outbound.ObservedTarget.Query, StringComparison.Ordinal);
+        }
+        finally
+        {
+            tracker.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task Connect_ReportsUntrustedHttpsOnceOnAnyPort()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var certificates = new TestCertificateAuthority(isTrusted: false);
+        using var outbound = new RecordingHandler();
+        var proxyPort = ReservePort();
+        await using var proxy = new HttpProxyServer(
+            new AnnounceTransformer(),
+            () => new XRatioSettings { ListenPort = proxyPort },
+            certificates,
+            outbound);
+        var blocked = new System.Collections.Concurrent.ConcurrentQueue<ProxyEvent>();
+        proxy.Activity += (_, activity) =>
+        {
+            if (activity.Disposition == AnnounceDisposition.BlockedUntrustedHttps)
+                blocked.Enqueue(activity);
+        };
+        await proxy.StartAsync(timeout.Token);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, proxyPort, timeout.Token);
+            await using var network = client.GetStream();
+            await network.WriteAsync("CONNECT tracker.test:2710 HTTP/1.1\r\n\r\n"u8.ToArray(), timeout.Token);
+            Assert.StartsWith("HTTP/1.1 200", await ReadHeadersAsync(network, timeout.Token), StringComparison.Ordinal);
+            using var tls = new SslStream(network, true, (_, _, _, _) => true);
+            await Assert.ThrowsAnyAsync<IOException>(
+                () => tls.AuthenticateAsClientAsync("tracker.test").WaitAsync(timeout.Token));
+        }
+
+        Assert.Equal("tracker.test", Assert.Single(blocked).Target!.Host);
+        Assert.Null(outbound.ObservedTarget);
+    }
+
+    [Fact]
+    public async Task Connect_InTrackerOnlyModeClosesNonTlsTrafficWithoutForwarding()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var certificates = new TestCertificateAuthority();
+        var peer = new TcpListener(IPAddress.Loopback, 0);
+        peer.Start();
+        try
+        {
+            var proxyPort = ReservePort();
+            await using var proxy = new HttpProxyServer(
+                new AnnounceTransformer(),
+                () => new XRatioSettings { ListenPort = proxyPort },
+                certificates);
+            await proxy.StartAsync(timeout.Token);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, proxyPort, timeout.Token);
+            await using var network = client.GetStream();
+            await network.WriteAsync(
+                Encoding.ASCII.GetBytes(
+                    $"CONNECT 127.0.0.1:{((IPEndPoint)peer.LocalEndpoint).Port} HTTP/1.1\r\n\r\n\u0013BitTorrent protocol"),
+                timeout.Token);
+            await ReadHeadersAsync(network, timeout.Token);
+            var closed = false;
+            try { closed = await network.ReadAsync(new byte[1], timeout.Token) == 0; }
+            catch (IOException) { closed = true; }
+
+            Assert.True(closed);
+            Assert.False(peer.Pending());
+        }
+        finally
+        {
+            peer.Stop();
+        }
+    }
+
     [Fact]
     public async Task Connect_RejectsAbsoluteTargetOutsideTunnelAuthority()
     {

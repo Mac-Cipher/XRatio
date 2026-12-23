@@ -37,7 +37,8 @@ public sealed class SimulationSession : IAsyncDisposable
         ITrackerClient? trackerClient = null,
         Random? random = null,
         ISimulationTickSource? tickSource = null,
-        TimeSpan? initialRetryDelay = null)
+        TimeSpan? initialRetryDelay = null,
+        SimulationProgress? progress = null)
     {
         _initialRetryDelay = initialRetryDelay ?? TimeSpan.FromSeconds(30);
         _options = options.Validate();
@@ -51,7 +52,9 @@ public sealed class SimulationSession : IAsyncDisposable
             _trackerClient = trackerClient;
         }
         _profile = ClientProfileCatalog.Get(options.ClientProfileId);
-        _counters = new SimulationCounters(options.Torrent.TotalSize, options.InitialCompletedPercent);
+        _counters = progress is null
+            ? new SimulationCounters(options.Torrent.TotalSize, options.InitialCompletedPercent)
+            : new SimulationCounters(options.Torrent.TotalSize, progress);
         _peerId = _profile.CreatePeerId();
         _key = ClientProfile.CreateKey();
         _random = random ?? Random.Shared;
@@ -329,7 +332,10 @@ public sealed class SimulationSession : IAsyncDisposable
     {
         _seeders = response.Seeders;
         _leechers = response.Leechers;
-        _nextAnnounce = DateTimeOffset.UtcNow.AddSeconds(_options.AnnounceIntervalSeconds);
+        // The configured interval may slow announces down, but never makes them
+        // more frequent than the tracker asked for.
+        _nextAnnounce = DateTimeOffset.UtcNow.AddSeconds(
+            Math.Max(_options.AnnounceIntervalSeconds, response.IntervalSeconds));
         _lastError = response.Warning;
         _announceFailures = 0;
     }

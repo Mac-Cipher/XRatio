@@ -32,7 +32,24 @@ public sealed record TorrentMetadata(
             if (!file.Exists || file.Length <= 0 || file.Length > MaxTorrentFileBytes)
                 return false;
 
-            var bytes = File.ReadAllBytes(fullPath);
+            return TryReadIdentity(fullPath, File.ReadAllBytes(fullPath), out identity);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                          ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Reads the display identity from bencoded metadata already in memory.</summary>
+    public static bool TryReadIdentity(string sourcePath, byte[] bytes, out TorrentIdentity? identity)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        identity = null;
+        if (bytes.Length is 0 or > MaxTorrentFileBytes)
+            return false;
+        try
+        {
             if (new BencodeReader(bytes).ReadRoot() is not BencodeDictionary root ||
                 !root.Values.TryGetValue("info", out var infoNode) ||
                 infoNode is not BencodeDictionary info)
@@ -44,13 +61,13 @@ public sealed record TorrentMetadata(
 
             var infoBytes = bytes.AsSpan(info.StartOffset, info.EndOffset - info.StartOffset);
             identity = new TorrentIdentity(
-                fullPath,
+                sourcePath,
                 name,
                 Convert.ToHexString(SHA1.HashData(infoBytes)));
             return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                          ArgumentException or OverflowException or TorrentParseException)
+        catch (Exception exception) when (exception is ArgumentException or OverflowException or
+                                          TorrentParseException)
         {
             return false;
         }

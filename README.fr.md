@@ -47,7 +47,7 @@ Les mêmes options existent dans la plupart des clients compatibles avec un prox
 5. Appliquez les réglages, puis démarrez ou forcez la mise à jour d’une annonce.
 6. Utilisez **Interception** et **Activité** dans XRatio pour vérifier l’annonce et ses compteurs.
 
-Pour les trackers HTTPS, ouvrez **Plateforme** dans XRatio et approuvez explicitement la CA d’installation avant d’activer l’interception HTTPS. L’interception HTTP fonctionne sans cette étape.
+Pour les trackers HTTPS, ouvrez **Plateforme** dans XRatio et approuvez explicitement la CA d’installation avant d’activer l’interception HTTPS. L’interception HTTP fonctionne sans cette étape. Les trackers HTTPS sont interceptés quel que soit leur port. Tant que la CA n’est pas approuvée, leurs annonces sont bloquées : vos vraies statistiques ne sont jamais envoyées et une alerte s’affiche dans la vue d’ensemble.
 
 Exemple de configuration qBittorrent :
 
@@ -64,7 +64,7 @@ Exemple de configuration qBittorrent :
 - **Réglages** : changez la langue, le thème, l’icône de notification, les règles de ratio, la journalisation, l’autostart et les mises à jour.
 - **Plateforme** : gérez le démarrage et la zone de notification, puis approuvez ou retirez la CA locale pour l’interception HTTPS des trackers.
 
-Les simulations configurées sont enregistrées dans `%APPDATA%\XRatio\simulations.json` et restaurées arrêtées. Le mot de passe proxy n’est jamais persisté.
+Les simulations configurées et leurs compteurs sont enregistrés dans `%APPDATA%\XRatio\simulations.json` et restaurés à l’arrêt : une session reprend là où elle s’était arrêtée. Le mot de passe proxy n’est jamais persisté.
 
 ## Mode Interception
 
@@ -116,6 +116,8 @@ Ils utilisent un profil temporaire isolé. Ne les activez pas pendant une sessio
 ```
 
 Le package autonome est créé dans `artifacts\win-x64`, puis archivé dans `artifacts\XRatio-dotnet-win-x64.zip` avec checksums, licence et attributions.
+
+`.\scripts\release-win-x64.ps1 -NotesFile notes.md -Publish` teste, empaquette et publie une version Windows depuis ce PC lorsque les machines hébergées sont indisponibles.
 
 Les releases taguées sont signées Authenticode par la CI lorsque les deux secrets `XRATIO_CODESIGN_PFX_BASE64` et `XRATIO_CODESIGN_PFX_PASSWORD` sont configurés. Sans ces deux secrets, la CI produit un package non signé avec un avertissement ; si un seul secret est configuré, la compilation échoue. Pour signer un package local, fournissez un certificat de signature de code approuvé à `scripts\package-win-x64.ps1` avec `-SigningPfxPath` et `-SigningPfxPassword`. Pour vérifier et packager un tag existant sans remplacer les fichiers publiés, lancez manuellement Build and Release sur `master` avec ce tag dans `release_tag`.
 

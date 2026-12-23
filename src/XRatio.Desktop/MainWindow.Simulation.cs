@@ -829,9 +829,9 @@ public sealed partial class MainWindow
         _simulationAddFeedback.Foreground = color;
     }
 
-    private SimulationEntry AddSimulationEntry(SimulationOptions options)
+    private SimulationEntry AddSimulationEntry(SimulationOptions options, SimulationProgress? progress = null)
     {
-        var session = new SimulationSession(options);
+        var session = new SimulationSession(options, progress: progress);
         var entry = new SimulationEntry(session, options);
         _simulationEntries.Add(session.Id, entry);
         session.Updated += OnSimulationUpdated;
@@ -845,12 +845,12 @@ public sealed partial class MainWindow
         if (_simulationStore is null)
             return;
         var savedSessions = await _simulationStore.LoadAsync();
-        var uniqueSessions = savedSessions.Distinct().ToArray();
+        var uniqueSessions = savedSessions.DistinctBy(saved => saved.WithoutProgress()).ToArray();
         foreach (var saved in uniqueSessions)
         {
             try
             {
-                AddSimulationEntry(saved.ToOptions());
+                AddSimulationEntry(saved.ToOptions(), saved.Progress);
             }
             catch (Exception exception)
             {
@@ -871,9 +871,43 @@ public sealed partial class MainWindow
     private Task PersistSimulationsAsync() => _simulationStore is null
         ? Task.CompletedTask
         : _simulationStore.SaveAsync(_simulationEntries.Values
-            .Select(entry => SavedSimulationSession.FromOptions(entry.Options))
+            .Select(entry =>
+            {
+                var snapshot = entry.Session.Snapshot;
+                return SavedSimulationSession.FromOptions(
+                    entry.Options,
+                    new SimulationProgress(snapshot.Uploaded, snapshot.Downloaded));
+            })
             .Concat(_unavailableSimulations)
             .ToArray());
+
+    /// <summary>
+    /// Saves transfer totals when a session ends and at most once per interval
+    /// while it runs, so a crash or restart does not lose the progress.
+    /// </summary>
+    private void SaveSimulationProgressWhenDue()
+    {
+        if (!_simulationsLoaded || _exiting)
+            return;
+        var ended = Interlocked.Exchange(ref _simulationEnded, 0) != 0;
+        var now = DateTimeOffset.UtcNow;
+        if (!ended && now < _nextSimulationSave)
+            return;
+        _nextSimulationSave = now + SimulationSaveInterval;
+        _ = SaveSimulationProgressAsync();
+    }
+
+    private async Task SaveSimulationProgressAsync()
+    {
+        try
+        {
+            await PersistSimulationsAsync();
+        }
+        catch (Exception exception)
+        {
+            AddActivity($"Simulation settings persistence error: {exception.Message}");
+        }
+    }
 
     private async Task StartSelectedSimulationAsync()
     {
@@ -981,8 +1015,12 @@ public sealed partial class MainWindow
         _ => null
     };
 
-    private void OnSimulationUpdated(object? sender, SimulationSnapshot snapshot) =>
+    private void OnSimulationUpdated(object? sender, SimulationSnapshot snapshot)
+    {
+        if (snapshot.State is SimulationState.Stopped or SimulationState.Faulted)
+            Volatile.Write(ref _simulationEnded, 1);
         RequestSimulationRowsRefresh(snapshot.Id);
+    }
 
     private void RequestSimulationRowsRefresh(Guid selectedId)
     {
@@ -1023,6 +1061,7 @@ public sealed partial class MainWindow
             else
                 _simulationRowsRefreshPending = true;
             UpdateSimulationKpi();
+            SaveSimulationProgressWhenDue();
         }
 
         var schedule = false;

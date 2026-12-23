@@ -67,6 +67,12 @@ internal static class UiText
     private static readonly IReadOnlyDictionary<string, string> FrenchMap =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+                ["HTTPS trackers are blocked"] = "Les trackers HTTPS sont bloqués",
+                ["{0} uses HTTPS. Approve the local certificate to intercept it. Until then its announces are blocked, so your real statistics are never sent."] = "{0} utilise HTTPS. Approuvez le certificat local pour l’intercepter. En attendant, ses annonces sont bloquées et vos vraies statistiques ne sont jamais envoyées.",
+                ["HTTPS tracker blocked until the local CA is trusted:"] = "Tracker HTTPS bloqué tant que la CA locale n’est pas approuvée :",
+                ["BlockedUntrustedHttps"] = "Bloqué (HTTPS non approuvé)",
+                ["Simulation stop failed:"] = "Échec de l’arrêt de la simulation :",
+                ["Tracker announce failed:"] = "Échec de l’annonce au tracker :",
             ["English"] = "Anglais",
                 ["Guide reviewed"] = "Guide consulté",
                 ["Enlarge screenshot"] = "Agrandir la capture",
@@ -1548,7 +1554,10 @@ internal static class UiText
         ("Tracker response failed for ", "Tracker response failed for"),
         ("Start failed: ", "Start failed:"),
         ("Stop announce failed: ", "Stop announce failed:"),
-        ("Simulation failed: ", "Simulation failed:")
+        ("Simulation failed: ", "Simulation failed:"),
+        ("Simulation stop failed: ", "Simulation stop failed:"),
+        ("Tracker announce failed: ", "Tracker announce failed:"),
+        ("HTTPS tracker blocked until the local CA is trusted: ", "HTTPS tracker blocked until the local CA is trusted:")
     ];
 
     private static readonly (string From, string To)[] SimulationStatusToFrench =

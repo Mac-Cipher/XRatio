@@ -47,7 +47,7 @@ The same settings are available in most clients that support an HTTP proxy. Stop
 5. Apply the settings, then start or manually update a torrent announce.
 6. Use **Interception** and **Activity** in XRatio to confirm the announce and its counters.
 
-For HTTPS trackers, open **Platform** in XRatio and explicitly trust the installation CA before enabling HTTPS interception. HTTP interception works without this step.
+For HTTPS trackers, open **Platform** in XRatio and explicitly trust the installation CA before enabling HTTPS interception. HTTP interception works without this step. HTTPS trackers are intercepted on any port. Until the CA is trusted their announces are blocked, so your real statistics are never sent, and Overview shows an alert.
 
 Example qBittorrent configuration:
 
@@ -85,7 +85,7 @@ When running from source, the desktop app starts with:
 dotnet run --project .\src\XRatio.Desktop\XRatio.Desktop.csproj
 ```
 
-The first launch keeps simulations stopped. Configured sessions are stored in `%APPDATA%\XRatio\simulations.json`; the proxy password is never persisted.
+The first launch keeps simulations stopped. Configured sessions and their transfer totals are stored in `%APPDATA%\XRatio\simulations.json`, so a session resumes where it stopped; the proxy password is never persisted.
 
 ## Build, test, and package
 
@@ -103,6 +103,8 @@ Create and smoke-test the self-contained Windows package:
 .\scripts\package-win-x64.ps1
 .\scripts\smoke-win-x64.ps1
 ```
+
+`.\scripts\release-win-x64.ps1 -NotesFile notes.md -Publish` tests, packages and publishes a Windows release from this computer when hosted runners are unavailable.
 
 Tagged Windows releases are Authenticode-signed in CI when the repository provides both `XRATIO_CODESIGN_PFX_BASE64` and `XRATIO_CODESIGN_PFX_PASSWORD`. When both secrets are absent, CI produces an unsigned package with a warning; configuring only one secret fails the build. For a local package, pass an approved code-signing certificate to `scripts\package-win-x64.ps1` with `-SigningPfxPath` and `-SigningPfxPassword`. To validate and package an existing release tag without replacing published assets, manually run Build and Release on `master` with `release_tag` set to that tag.
 

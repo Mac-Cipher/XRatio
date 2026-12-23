@@ -211,6 +211,26 @@ public sealed class DesktopReliabilityTests
         Assert.Same(after[0], list.SelectedItem);
     }
 
+    [Fact]
+    public void BlockedHttpsTracker_ShowsAnAlertUntilTheCertificateIsTrusted()
+    {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(static () =>
+            {
+                var window = CreateWindow(new TrackingStore(), static () => { });
+                var banner = (Border)Field("_httpsBlockedBanner").GetValue(window)!;
+                Assert.False(banner.IsVisible);
+
+                Method("ShowHttpsBlocked").Invoke(window, ["tracker.test"]);
+                Assert.True(banner.IsVisible);
+                Assert.Contains("tracker.test", ((TextBlock)Field("_httpsBlockedDetail").GetValue(window)!).Text);
+
+                Field("_certificateTrusted").SetValue(window, true);
+                Method("RefreshHttpsBlockedBanner").Invoke(window, null);
+                Assert.False(banner.IsVisible);
+            });
+    }
+
     [Theory]
     [InlineData(null, null, true)]
     [InlineData(null, "CN=XRatio", true)]
@@ -245,7 +265,7 @@ public sealed class DesktopReliabilityTests
         {
             Torrent = new TorrentMetadata($"{name}.torrent", name, new string('A', 40), 1024, 1, true, [tracker]),
             Tracker = tracker
-        }])!;
+        }, null])!;
         return ((SimulationSession)entry.GetType().GetProperty("Session")!.GetValue(entry)!).Id;
     }
 

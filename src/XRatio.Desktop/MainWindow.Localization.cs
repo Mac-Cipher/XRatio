@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         }
 
         ApplySettingsTooltips();
+        RefreshHttpsBlockedBanner();
         _status.Text = L(_statusCanonicalText);
         _autostartCapability.Text = $"{L("Autostart")}: {L(_autostart.Capability.Description)}";
         _certificateCapability.Text = $"{L("Certificates")}: {L(_certificates.Capability.Description)}";

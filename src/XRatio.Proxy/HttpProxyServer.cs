@@ -27,6 +27,10 @@ public sealed class HttpProxyServer : IAsyncDisposable
     private static readonly TimeSpan DefaultResponseBodyTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan TunnelConnectTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan HalfClosedTunnelTimeout = TimeSpan.FromMinutes(2);
+    // Protocols where the server speaks first never send a ClientHello.
+    private static readonly TimeSpan TlsProbeTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan UntrustedHttpsReportInterval = TimeSpan.FromMinutes(5);
+    private const int MaximumReportedHosts = 256;
     private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly byte[] ConnectionEstablishedResponse =
         "HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray();
@@ -47,6 +51,8 @@ public sealed class HttpProxyServer : IAsyncDisposable
     private readonly TimeSpan _responseBodyTimeout;
     private readonly SemaphoreSlim _connectionLimit = new(32, 32);
     private readonly ConcurrentDictionary<long, Task> _activeConnections = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _untrustedHttpsReports =
+        new(StringComparer.OrdinalIgnoreCase);
     private TcpListener? _listener;
     private CancellationTokenSource? _shutdown;
     private Task? _acceptLoop;
@@ -305,7 +311,7 @@ public sealed class HttpProxyServer : IAsyncDisposable
 
     private async Task HandleConnectAsync(
         TcpClient client,
-        Stream clientStream,
+        BufferedReadStream clientStream,
         string authority,
         CancellationToken cancellationToken)
     {
@@ -316,34 +322,58 @@ public sealed class HttpProxyServer : IAsyncDisposable
         }
 
         var settings = GetEffectiveSettings(client);
+        var canIntercept = _certificates is not null && _certificates.Capability.IsSupported;
+        var established = false;
         if (port != 443)
         {
+            // Private trackers often serve HTTPS on another port, which looks
+            // the same as a peer connection until the first bytes arrive.
+            // Decide from the TLS ClientHello instead of the port number.
             if (settings.OnlyTrackerTraffic)
             {
-                await WriteErrorAsync(clientStream, 403, "Opaque CONNECT blocked in tracker-only mode", cancellationToken);
-                return;
+                if (!canIntercept)
+                {
+                    await WriteErrorAsync(clientStream, 403, "Opaque CONNECT blocked in tracker-only mode", cancellationToken);
+                    return;
+                }
+                await WriteEstablishedAsync(clientStream, cancellationToken);
+                if (!await StartsWithTlsAsync(clientStream, cancellationToken))
+                    return;
             }
-            await TunnelAsync(clientStream, host, port, cancellationToken);
-            return;
+            else
+            {
+                using var remote = await ConnectTunnelAsync(clientStream, host, port, cancellationToken);
+                if (remote is null)
+                    return;
+                await WriteEstablishedAsync(clientStream, cancellationToken);
+                if (!canIntercept || !await StartsWithTlsAsync(clientStream, cancellationToken))
+                {
+                    await TunnelAsync(clientStream, remote, cancellationToken);
+                    return;
+                }
+            }
+            established = true;
         }
 
-        if (_certificates is null || !_certificates.Capability.IsSupported)
+        if (!canIntercept)
         {
             await WriteErrorAsync(clientStream, 501, "HTTPS interception is unavailable on this platform", cancellationToken);
             return;
         }
-        if (!await _certificates.IsTrustedAsync(cancellationToken))
+        if (!await _certificates!.IsTrustedAsync(cancellationToken))
         {
-            await WriteErrorAsync(clientStream, 503,
-                "XRatio local CA is not trusted; enable HTTPS explicitly in the application", cancellationToken);
+            ReportUntrustedHttps(host);
+            // After "200 Connection Established" the client expects TLS, so an
+            // HTTP error would only be noise. Closing is the clear signal.
+            if (!established)
+                await WriteErrorAsync(clientStream, 503,
+                    "XRatio local CA is not trusted; enable HTTPS explicitly in the application", cancellationToken);
             return;
         }
 
         using var serverCertificate = await _certificates.GetServerCertificateAsync(host, cancellationToken);
-        await clientStream.WriteAsync(
-            ConnectionEstablishedResponse,
-            cancellationToken);
-        await clientStream.FlushAsync(cancellationToken);
+        if (!established)
+            await WriteEstablishedAsync(clientStream, cancellationToken);
 
         string? tlsServerName = null;
         using var tlsStream = new SslStream(clientStream, leaveInnerStreamOpen: true);
@@ -413,6 +443,53 @@ public sealed class HttpProxyServer : IAsyncDisposable
             target = BuildHttpsTarget(requestHost, port, resource);
         }
         await ForwardHttpRequestAsync(decryptedStream, lines, target, settings, cancellationToken);
+    }
+
+    /// <summary>
+    /// Tells the user why their HTTPS trackers fail. Clients retry often, so
+    /// each host is reported at most once per interval.
+    /// </summary>
+    private void ReportUntrustedHttps(string host)
+    {
+        var now = DateTimeOffset.Now;
+        if (_untrustedHttpsReports.TryGetValue(host, out var last) && now - last < UntrustedHttpsReportInterval)
+            return;
+        if (_untrustedHttpsReports.Count >= MaximumReportedHosts)
+            _untrustedHttpsReports.Clear();
+        _untrustedHttpsReports[host] = now;
+        PublishActivity(new ProxyEvent(
+            now,
+            AnnounceDisposition.BlockedUntrustedHttps,
+            $"HTTPS tracker blocked until the local CA is trusted: {host}",
+            new UriBuilder(Uri.UriSchemeHttps, host).Uri));
+    }
+
+    private static async Task WriteEstablishedAsync(Stream clientStream, CancellationToken cancellationToken)
+    {
+        await clientStream.WriteAsync(ConnectionEstablishedResponse, cancellationToken);
+        await clientStream.FlushAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Looks at the first bytes without consuming them. Returns false when the
+    /// client sends something else, closes, or waits for the server to speak.
+    /// </summary>
+    private static async Task<bool> StartsWithTlsAsync(
+        BufferedReadStream clientStream,
+        CancellationToken cancellationToken)
+    {
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probe.CancelAfter(TlsProbeTimeout);
+        try
+        {
+            // TLS record header: handshake (0x16), then major version 3.
+            var start = await clientStream.PeekAsync(2, probe.Token);
+            return start is [0x16, 0x03];
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task ForwardHttpRequestAsync(
@@ -747,32 +824,36 @@ public sealed class HttpProxyServer : IAsyncDisposable
     private static bool HasHeaderTerminator(ReadOnlySpan<byte> headers) =>
         headers.EndsWith("\r\n\r\n"u8) || headers.EndsWith("\n\n"u8);
 
-    private static async Task TunnelAsync(
+    private static async Task<TcpClient?> ConnectTunnelAsync(
         Stream clientStream,
         string host,
         int port,
         CancellationToken cancellationToken)
     {
-        using var remote = new TcpClient();
-        using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        var remote = new TcpClient();
+        try
         {
+            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             connectTimeout.CancelAfter(TunnelConnectTimeout);
-            try
-            {
-                await remote.ConnectAsync(host, port, connectTimeout.Token);
-            }
-            catch (Exception exception) when (
-                exception is SocketException or OperationCanceledException &&
-                !cancellationToken.IsCancellationRequested)
-            {
-                await WriteErrorAsync(clientStream, 502, "Tunnel connection failed", cancellationToken);
-                return;
-            }
+            await remote.ConnectAsync(host, port, connectTimeout.Token);
+            return remote;
         }
-        await clientStream.WriteAsync(
-            ConnectionEstablishedResponse,
-            cancellationToken);
-        await clientStream.FlushAsync(cancellationToken);
+        catch (Exception exception)
+        {
+            remote.Dispose();
+            if (exception is not (SocketException or OperationCanceledException) ||
+                cancellationToken.IsCancellationRequested)
+                throw;
+            await WriteErrorAsync(clientStream, 502, "Tunnel connection failed", cancellationToken);
+            return null;
+        }
+    }
+
+    private static async Task TunnelAsync(
+        Stream clientStream,
+        TcpClient remote,
+        CancellationToken cancellationToken)
+    {
         await using var remoteStream = remote.GetStream();
         using var tunnelCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var outbound = PumpClientToRemoteAsync(clientStream, remoteStream, remote.Client, tunnelCancellation.Token);
@@ -1094,6 +1175,33 @@ public sealed class HttpProxyServer : IAsyncDisposable
             bytes.CopyTo(_pending);
             _pendingOffset = 0;
             _pendingCount = required;
+        }
+
+        /// <summary>
+        /// Returns up to <paramref name="count"/> upcoming bytes and keeps them
+        /// readable. Cancelling a wait never loses data that already arrived.
+        /// </summary>
+        public async ValueTask<byte[]> PeekAsync(int count, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            while (_pendingCount < count)
+            {
+                // A zero-byte read waits for data without consuming it.
+                if (await _inner.ReadAsync(Memory<byte>.Empty, cancellationToken) != 0)
+                    break;
+                var chunk = new byte[count - _pendingCount];
+                var read = await _inner.ReadAsync(chunk, cancellationToken);
+                if (read == 0)
+                    break;
+                var known = _pendingCount == 0
+                    ? []
+                    : _pending.AsSpan(_pendingOffset, _pendingCount).ToArray();
+                ReturnPendingBuffer();
+                PushBack([.. known, .. chunk.AsSpan(0, read)]);
+            }
+            return _pendingCount == 0
+                ? []
+                : _pending.AsSpan(_pendingOffset, Math.Min(count, _pendingCount)).ToArray();
         }
 
         public override async ValueTask<int> ReadAsync(
