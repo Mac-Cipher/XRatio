@@ -3,6 +3,7 @@ namespace XRatio.Core.Simulation;
 public sealed class SimulationSession : IAsyncDisposable
 {
     private static readonly TimeSpan SimulationTick = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromMinutes(15);
     private readonly ITrackerClient _trackerClient;
     private readonly bool _ownsTrackerClient;
     private readonly ISimulationTickSource _tickSource;
@@ -12,6 +13,7 @@ public sealed class SimulationSession : IAsyncDisposable
     private readonly string _peerId;
     private readonly string _key;
     private readonly Random _random;
+    private readonly TimeSpan _initialRetryDelay;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly object _disposeGate = new();
     private CancellationTokenSource? _runCancellation;
@@ -19,20 +21,25 @@ public sealed class SimulationSession : IAsyncDisposable
     private ISimulationTickSubscription? _tickSubscription;
     private Task? _disposeTask;
     private DateTimeOffset? _startedAt;
+    private DateTimeOffset? _endedAt;
     private DateTimeOffset? _nextAnnounce;
     private long _currentUploadRate;
     private long _currentDownloadRate;
     private int _seeders;
     private int _leechers;
     private string? _lastError;
+    private bool _completionPending;
     private bool _completedAnnounced;
+    private int _announceFailures;
 
     public SimulationSession(
         SimulationOptions options,
         ITrackerClient? trackerClient = null,
         Random? random = null,
-        ISimulationTickSource? tickSource = null)
+        ISimulationTickSource? tickSource = null,
+        TimeSpan? initialRetryDelay = null)
     {
+        _initialRetryDelay = initialRetryDelay ?? TimeSpan.FromSeconds(30);
         _options = options.Validate();
         if (trackerClient is null)
         {
@@ -74,7 +81,7 @@ public sealed class SimulationSession : IAsyncDisposable
         _currentDownloadRate,
         _seeders,
         _leechers,
-        _startedAt is { } started ? DateTimeOffset.UtcNow - started : TimeSpan.Zero,
+        _startedAt is { } started ? (_endedAt ?? DateTimeOffset.UtcNow) - started : TimeSpan.Zero,
         _nextAnnounce,
         _lastError)
     {
@@ -88,6 +95,8 @@ public sealed class SimulationSession : IAsyncDisposable
         {
             if (State is not SimulationState.Stopped and not SimulationState.Faulted)
                 return;
+            // A faulted run already ended, but still owns its cancellation source.
+            await CleanupRunAsync().ConfigureAwait(false);
             State = SimulationState.Starting;
             Publish();
             try
@@ -95,6 +104,7 @@ public sealed class SimulationSession : IAsyncDisposable
                 var response = await AnnounceAsync(TrackerEvent.Started, cancellationToken).ConfigureAwait(false);
                 ApplyResponse(response);
                 _startedAt = DateTimeOffset.UtcNow;
+                _endedAt = null;
                 _runCancellation = new CancellationTokenSource();
                 _tickSubscription = await _tickSource
                     .SubscribeAsync(_runCancellation.Token)
@@ -104,7 +114,7 @@ public sealed class SimulationSession : IAsyncDisposable
                 Log("Simulation started.");
                 Publish();
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 await CleanupRunAsync().ConfigureAwait(false);
                 State = SimulationState.Stopped;
@@ -153,7 +163,10 @@ public sealed class SimulationSession : IAsyncDisposable
                 }
                 await AnnounceAsync(TrackerEvent.Stopped, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            // An HttpClient timeout surfaces as TaskCanceledException. Only a
+            // cancellation requested by the caller may escape from here.
+            catch (Exception exception) when (
+                exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _lastError = exception.Message;
                 Log($"Stop announce failed: {exception.Message}");
@@ -161,6 +174,7 @@ public sealed class SimulationSession : IAsyncDisposable
             finally
             {
                 State = SimulationState.Stopped;
+                _endedAt ??= DateTimeOffset.UtcNow;
                 _nextAnnounce = null;
                 Log("Simulation stopped.");
                 Publish();
@@ -199,15 +213,10 @@ public sealed class SimulationSession : IAsyncDisposable
                 UpdateRates();
                 var completed = _counters.Advance(SimulationTick, _currentUploadRate, _currentDownloadRate);
                 if (completed && !_completedAnnounced)
-                {
-                    ApplyResponse(await AnnounceAsync(TrackerEvent.Completed, cancellationToken).ConfigureAwait(false));
-                    _completedAnnounced = true;
-                    Log("Torrent reached 100%; completed announce sent.");
-                }
-                else if (_nextAnnounce is { } next && DateTimeOffset.UtcNow >= next)
-                {
-                    ApplyResponse(await AnnounceAsync(TrackerEvent.None, cancellationToken).ConfigureAwait(false));
-                }
+                    _completionPending = true;
+                var announceDue = _nextAnnounce is { } next && DateTimeOffset.UtcNow >= next;
+                if (announceDue || (completed && _completionPending))
+                    await AnnounceProgressAsync(cancellationToken).ConfigureAwait(false);
 
                 Publish();
                 if (ShouldStop())
@@ -223,6 +232,8 @@ public sealed class SimulationSession : IAsyncDisposable
         catch (Exception exception)
         {
             State = SimulationState.Faulted;
+            _endedAt = DateTimeOffset.UtcNow;
+            _nextAnnounce = null;
             _lastError = exception.Message;
             Log($"Simulation failed: {exception.Message}");
             Publish();
@@ -234,6 +245,47 @@ public sealed class SimulationSession : IAsyncDisposable
             await tickSubscription.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    private async Task AnnounceProgressAsync(CancellationToken cancellationToken)
+    {
+        var trackerEvent = _completionPending ? TrackerEvent.Completed : TrackerEvent.None;
+        try
+        {
+            ApplyResponse(await AnnounceAsync(trackerEvent, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception exception) when (
+            !cancellationToken.IsCancellationRequested && IsTransientFailure(exception))
+        {
+            // A network blip must not end a long-running session. Retry with an
+            // exponential backoff that never exceeds MaximumRetryDelay.
+            var factor = Math.Pow(2, Math.Min(_announceFailures, 10));
+            var delay = TimeSpan.FromTicks((long)Math.Min(
+                MaximumRetryDelay.Ticks,
+                _initialRetryDelay.Ticks * factor));
+            _announceFailures++;
+            _nextAnnounce = DateTimeOffset.UtcNow + delay;
+            _lastError = exception.Message;
+            Log($"Tracker announce failed: {exception.Message}");
+            return;
+        }
+
+        if (trackerEvent == TrackerEvent.Completed)
+        {
+            _completionPending = false;
+            _completedAnnounced = true;
+            Log("Torrent reached 100%; completed announce sent.");
+        }
+    }
+
+    private static bool IsTransientFailure(Exception exception) => exception switch
+    {
+        HttpRequestException { StatusCode: { } status } =>
+            (int)status >= 500 || status is System.Net.HttpStatusCode.RequestTimeout or
+                System.Net.HttpStatusCode.TooManyRequests,
+        HttpRequestException or IOException or OperationCanceledException or
+            System.Net.Sockets.SocketException => true,
+        _ => false
+    };
 
     private async Task CleanupRunAsync()
     {
@@ -279,6 +331,7 @@ public sealed class SimulationSession : IAsyncDisposable
         _leechers = response.Leechers;
         _nextAnnounce = DateTimeOffset.UtcNow.AddSeconds(_options.AnnounceIntervalSeconds);
         _lastError = response.Warning;
+        _announceFailures = 0;
     }
 
     private void UpdateRates()

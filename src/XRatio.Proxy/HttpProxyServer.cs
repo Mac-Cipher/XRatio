@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -23,6 +24,10 @@ public sealed class HttpProxyServer : IAsyncDisposable
     private const int HeaderReadBufferBytes = 8 * 1024;
     private const int TunnelCopyBufferBytes = 16 * 1024;
     private static readonly TimeSpan DefaultHeaderReadTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DefaultResponseBodyTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan TunnelConnectTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan HalfClosedTunnelTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly byte[] ConnectionEstablishedResponse =
         "HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray();
     private static readonly IReadOnlySet<string> ExcludedResponseHeaders =
@@ -39,6 +44,7 @@ public sealed class HttpProxyServer : IAsyncDisposable
     private readonly Func<bool> _isDebugLogging;
     private readonly HttpClient _httpClient;
     private readonly TimeSpan _headerReadTimeout;
+    private readonly TimeSpan _responseBodyTimeout;
     private readonly SemaphoreSlim _connectionLimit = new(32, 32);
     private readonly ConcurrentDictionary<long, Task> _activeConnections = new();
     private TcpListener? _listener;
@@ -54,7 +60,8 @@ public sealed class HttpProxyServer : IAsyncDisposable
         Func<bool>? isPaused = null,
         IProxyDebugLogger? debugLogger = null,
         Func<bool>? isDebugLogging = null,
-        TimeSpan? headerReadTimeout = null)
+        TimeSpan? headerReadTimeout = null,
+        TimeSpan? responseBodyTimeout = null)
     {
         _transformer = transformer;
         _settings = settings;
@@ -65,6 +72,9 @@ public sealed class HttpProxyServer : IAsyncDisposable
         _headerReadTimeout = headerReadTimeout ?? DefaultHeaderReadTimeout;
         if (_headerReadTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(headerReadTimeout));
+        _responseBodyTimeout = responseBodyTimeout ?? DefaultResponseBodyTimeout;
+        if (_responseBodyTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(responseBodyTimeout));
         _httpClient = new HttpClient(outboundHandler ?? new SocketsHttpHandler
         {
             UseProxy = false,
@@ -157,22 +167,32 @@ public sealed class HttpProxyServer : IAsyncDisposable
             // kept in the OS listen backlog instead of becoming one managed
             // task per socket. The handler owns and releases the slot.
             await _connectionLimit.WaitAsync(cancellationToken);
-            TcpClient? client = null;
+            TcpClient client;
             try
             {
                 client = await listener.AcceptTcpClientAsync(cancellationToken);
-                var acceptedClient = client;
-                client = null;
-                TrackConnection(acceptedClient, cancellationToken);
             }
-            finally
+            catch (SocketException exception) when (!cancellationToken.IsCancellationRequested)
             {
-                if (client is not null)
-                {
-                    client.Dispose();
-                    _connectionLimit.Release();
-                }
+                // A client that resets while still in the backlog, or a brief
+                // resource shortage, must not end the loop: the proxy would look
+                // active while never accepting another connection.
+                _connectionLimit.Release();
+                PublishActivity(new ProxyEvent(
+                    DateTimeOffset.Now,
+                    AnnounceDisposition.RejectedInvalid,
+                    $"Connection failed: {DescribeException(exception)}"));
+                await Task.Delay(AcceptRetryDelay, cancellationToken);
+                continue;
             }
+            catch
+            {
+                // No handler took ownership of the slot (normally a shutdown).
+                _connectionLimit.Release();
+                throw;
+            }
+
+            TrackConnection(client, cancellationToken);
         }
     }
 
@@ -438,7 +458,11 @@ public sealed class HttpProxyServer : IAsyncDisposable
             byte[] body;
             try
             {
-                body = await ReadBoundedBodyAsync(response.Content, cancellationToken);
+                // HttpClient.Timeout does not cover a streamed body. Without a
+                // deadline a stalled tracker would hold a connection slot forever.
+                using var bodyTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                bodyTimeout.CancelAfter(_responseBodyTimeout);
+                body = await ReadBoundedBodyAsync(response.Content, bodyTimeout.Token);
             }
             catch (Exception exception) when (IsOutboundFailure(exception) &&
                                               !cancellationToken.IsCancellationRequested)
@@ -454,7 +478,9 @@ public sealed class HttpProxyServer : IAsyncDisposable
             }
 
             if (result.InfoHash is not null)
-                _transformer.ObserveTrackerResponse(result.InfoHash, TrackerResponseParser.Parse(body));
+                _transformer.ObserveTrackerResponse(
+                    result.InfoHash,
+                    TrackerResponseParser.Parse(DecodeForInspection(body, response.Content.Headers.ContentEncoding)));
             await WriteResponseAsync(clientStream, response, body, cancellationToken);
         }
     }
@@ -502,7 +528,47 @@ public sealed class HttpProxyServer : IAsyncDisposable
 
     private static bool IsOutboundFailure(Exception exception) =>
         exception is HttpRequestException or SocketException or IOException or
-        TaskCanceledException or AuthenticationException or CryptographicException or InvalidDataException;
+        OperationCanceledException or AuthenticationException or CryptographicException or InvalidDataException;
+
+    /// <summary>
+    /// Decodes a copy of a compressed tracker body so its peer counts can be
+    /// read. The client still receives the original bytes and encoding header.
+    /// </summary>
+    private static byte[] DecodeForInspection(byte[] body, ICollection<string> encodings)
+    {
+        if (encodings.Count != 1)
+            return body;
+
+        try
+        {
+            using var source = new MemoryStream(body, writable: false);
+            using Stream? decoder = encodings.First().Trim().ToLowerInvariant() switch
+            {
+                "gzip" or "x-gzip" => new GZipStream(source, CompressionMode.Decompress),
+                "deflate" => new ZLibStream(source, CompressionMode.Decompress),
+                "br" => new BrotliStream(source, CompressionMode.Decompress),
+                _ => null
+            };
+            if (decoder is null)
+                return body;
+
+            using var decoded = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = decoder.Read(buffer)) > 0)
+            {
+                // Bounded so a small compressed body cannot exhaust memory.
+                if (decoded.Length + read > MaximumTrackerResponseBytes)
+                    return body;
+                decoded.Write(buffer, 0, read);
+            }
+            return decoded.ToArray();
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException)
+        {
+            return body;
+        }
+    }
 
     private static Uri BuildHttpsTarget(string host, int port, string resource)
     {
@@ -688,15 +754,68 @@ public sealed class HttpProxyServer : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         using var remote = new TcpClient();
-        await remote.ConnectAsync(host, port, cancellationToken);
+        using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            connectTimeout.CancelAfter(TunnelConnectTimeout);
+            try
+            {
+                await remote.ConnectAsync(host, port, connectTimeout.Token);
+            }
+            catch (Exception exception) when (
+                exception is SocketException or OperationCanceledException &&
+                !cancellationToken.IsCancellationRequested)
+            {
+                await WriteErrorAsync(clientStream, 502, "Tunnel connection failed", cancellationToken);
+                return;
+            }
+        }
         await clientStream.WriteAsync(
             ConnectionEstablishedResponse,
             cancellationToken);
         await clientStream.FlushAsync(cancellationToken);
         await using var remoteStream = remote.GetStream();
-        var outbound = clientStream.CopyToAsync(remoteStream, TunnelCopyBufferBytes, cancellationToken);
-        var inbound = remoteStream.CopyToAsync(clientStream, TunnelCopyBufferBytes, cancellationToken);
-        await Task.WhenAny(outbound, inbound);
+        using var tunnelCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var outbound = PumpClientToRemoteAsync(clientStream, remoteStream, remote.Client, tunnelCancellation.Token);
+        var inbound = remoteStream.CopyToAsync(clientStream, TunnelCopyBufferBytes, tunnelCancellation.Token);
+        try
+        {
+            // A client may close its sending side and still wait for the reply,
+            // so only a completed response or a failure ends the tunnel.
+            var first = await Task.WhenAny(outbound, inbound);
+            await first;
+            if (first == outbound)
+            {
+                // The reply is bounded so a silent peer cannot keep the slot.
+                tunnelCancellation.CancelAfter(HalfClosedTunnelTimeout);
+                await inbound;
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            // Observe both directions so neither outlives the pooled streams.
+            await tunnelCancellation.CancelAsync();
+            try
+            {
+                await Task.WhenAll(outbound, inbound);
+            }
+            catch (Exception exception) when (
+                exception is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private static async Task PumpClientToRemoteAsync(
+        Stream clientStream,
+        Stream remoteStream,
+        Socket remoteSocket,
+        CancellationToken cancellationToken)
+    {
+        await clientStream.CopyToAsync(remoteStream, TunnelCopyBufferBytes, cancellationToken);
+        remoteSocket.Shutdown(SocketShutdown.Send);
     }
 
     private static void CopyRequestHeaders(string[] lines, HttpRequestMessage request)

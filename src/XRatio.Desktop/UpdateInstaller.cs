@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using XRatio.Desktop.Platform;
 
 namespace XRatio.Desktop;
 
@@ -29,7 +30,9 @@ internal static class UpdateInstaller
     private const string UpdaterPrefix = "xratio-updater-";
     private const string BackupPrefix = "xratio-old-";
     private const long MaximumDownloadBytes = 512L * 1024 * 1024;
+    private const int MaximumChecksumBytes = 64 * 1024;
     private static readonly TimeSpan ParentExitTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromSeconds(60);
     private static readonly HttpClient Client = CreateClient();
 
     internal static bool CanAutoUpdate(string? executablePath)
@@ -101,6 +104,12 @@ internal static class UpdateInstaller
                 throw new InvalidOperationException("The downloaded XRatio executable failed its SHA-256 verification.");
             if (!IsPortableExecutable(stagedPath))
                 throw new InvalidOperationException("The downloaded XRatio asset is not a Windows executable.");
+            if (OperatingSystem.IsWindows() &&
+                !IsPublisherAccepted(
+                    AuthenticodeSignature.GetTrustedPublisher(targetPath),
+                    AuthenticodeSignature.GetTrustedPublisher(stagedPath)))
+                throw new InvalidOperationException(
+                    "The downloaded XRatio executable is not signed by the current publisher.");
 
             File.Copy(targetPath, updaterPath, overwrite: false);
             var restartMinimized = Environment.GetCommandLineArgs()
@@ -173,6 +182,22 @@ internal static class UpdateInstaller
             StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The checksum is published next to the executable, so it cannot detect a
+    /// compromised release. Once an installed build is signed, only an update
+    /// from the same publisher may replace it; unsigned builds keep relying on
+    /// HTTPS and the checksum.
+    /// </summary>
+    internal static bool IsPublisherAccepted(string? currentPublisher, string? updatePublisher) =>
+        currentPublisher is null ||
+        string.Equals(currentPublisher, updatePublisher, StringComparison.Ordinal);
+
+    internal static bool IsTrustedReleasePage(Uri? uri) =>
+        uri is { IsAbsoluteUri: true } &&
+        string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
+        uri.AbsolutePath.StartsWith("/Mac-Cipher/XRatio/releases/", StringComparison.OrdinalIgnoreCase);
+
     internal static void ScheduleStaleArtifactCleanup(string? executablePath)
     {
         if (!CanAutoUpdate(executablePath))
@@ -224,9 +249,13 @@ internal static class UpdateInstaller
     private static async Task<string> DownloadChecksumAsync(Uri uri, CancellationToken cancellationToken)
     {
         using var response = await GetAssetAsync(uri, cancellationToken);
-        if (response.Content.Headers.ContentLength is > 64 * 1024)
+        if (response.Content.Headers.ContentLength is > MaximumChecksumBytes)
             throw new InvalidOperationException("The XRatio checksum asset was unexpectedly large.");
 
+        // Content-Length is optional, so bound the actual body as well.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(DownloadStallTimeout);
+        await response.Content.LoadIntoBufferAsync(MaximumChecksumBytes, deadline.Token);
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         return ParseChecksum(content);
     }
@@ -251,9 +280,15 @@ internal static class UpdateInstaller
 
         var buffer = new byte[128 * 1024];
         long total = 0;
-        int read;
-        while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+        // HttpClient.Timeout ends at the headers. Cancel a transfer that makes
+        // no progress without limiting slow but healthy connections.
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        while (true)
         {
+            stall.CancelAfter(DownloadStallTimeout);
+            var read = await source.ReadAsync(buffer, stall.Token);
+            if (read == 0)
+                break;
             total += read;
             if (total > MaximumDownloadBytes)
                 throw new InvalidOperationException("The XRatio update exceeds the safe download limit.");

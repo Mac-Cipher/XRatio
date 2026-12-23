@@ -20,7 +20,10 @@ public enum SettingsLoadSource
 
 public sealed class JsonSettingsStore : ISettingsStore
 {
-    private const long MaximumJsonBytes = 256 * 1024;
+    // The file embeds up to XRatioSettings.MaxPersistedTorrents entries. The
+    // limit must stay above that worst case: a smaller one makes a file written
+    // by SaveAsync unreadable and silently resets the whole profile.
+    private const long MaximumJsonBytes = 8 * 1024 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -50,8 +53,7 @@ public sealed class JsonSettingsStore : ISettingsStore
                 await SaveAsync(imported, cancellationToken);
                 return imported;
             }
-            LastLoadSource = SettingsLoadSource.Defaults;
-            return CreateDefaults();
+            return await LoadBackupOrDefaultsAsync(cancellationToken);
         }
 
         var primary = await TryLoadJsonAsync(SettingsPath, cancellationToken);
@@ -61,6 +63,11 @@ public sealed class JsonSettingsStore : ISettingsStore
             return primary;
         }
 
+        return await LoadBackupOrDefaultsAsync(cancellationToken);
+    }
+
+    private async Task<XRatioSettings> LoadBackupOrDefaultsAsync(CancellationToken cancellationToken)
+    {
         var backup = await TryLoadJsonAsync(SettingsPath + ".bak", cancellationToken);
         if (backup is not null)
         {
@@ -91,11 +98,18 @@ public sealed class JsonSettingsStore : ISettingsStore
                     continue;
                 var content = await File.ReadAllTextAsync(candidate.Path, cancellationToken);
                 var values = TclSettingsImporter.ParseArrayList(content);
-                var settings = TclSettingsImporter.Map(values, CreateDefaults()).Validate();
+                // Remote listening was removed. Import such profiles as
+                // local-only instead of rejecting them.
+                var settings = (TclSettingsImporter.Map(values, CreateDefaults()) with
+                {
+                    OnlyLocalConnections = true
+                }).Validate();
                 LastLoadSource = candidate.Source;
                 return settings;
             }
-            catch (Exception exception) when (exception is IOException or FormatException or ArgumentException)
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or FormatException or
+                    ArgumentException or InvalidOperationException)
             {
             }
         }
@@ -115,13 +129,19 @@ public sealed class JsonSettingsStore : ISettingsStore
                 return null;
 
             await using var stream = File.OpenRead(path);
-            return (await JsonSerializer.DeserializeAsync<XRatioSettings>(
+            var settings = await JsonSerializer.DeserializeAsync<XRatioSettings>(
                 stream,
                 JsonOptions,
-                cancellationToken))?.Validate();
+                cancellationToken);
+            // Older profiles may have persisted remote listening. Fail safe to
+            // local-only while keeping every other user setting.
+            return settings is null
+                ? null
+                : (settings with { OnlyLocalConnections = true }).Validate();
         }
         catch (Exception exception) when (
-            exception is IOException or JsonException or ArgumentException or InvalidDataException)
+            exception is IOException or UnauthorizedAccessException or JsonException or
+                ArgumentException or InvalidDataException or InvalidOperationException)
         {
             return null;
         }

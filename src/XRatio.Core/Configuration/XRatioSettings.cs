@@ -82,9 +82,11 @@ public sealed record XRatioSettings
             throw new ArgumentOutOfRangeException(nameof(MinimumPeers));
         if (BoostChancePercent is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(BoostChancePercent));
-        if (UploadPerDownloadMinimum < 0 || UploadPerDownloadMaximum < 0 ||
-            UploadPerUploadMinimum < 0 || UploadPerUploadMaximum < 0 ||
-            BoostKiBPerSecond < 0)
+        if (!IsFiniteNonNegative(UploadPerDownloadMinimum) ||
+            !IsFiniteNonNegative(UploadPerDownloadMaximum) ||
+            !IsFiniteNonNegative(UploadPerUploadMinimum) ||
+            !IsFiniteNonNegative(UploadPerUploadMaximum) ||
+            !IsFiniteNonNegative(BoostKiBPerSecond))
             throw new ArgumentOutOfRangeException(nameof(XRatioSettings));
         if (LifetimeRuntimeSeconds < 0 || LifetimeActualDownloaded < 0 ||
             LifetimeActualUploaded < 0 || LifetimeReportedDownloaded < 0 ||
@@ -120,4 +122,9 @@ public sealed record XRatioSettings
             throw new ArgumentOutOfRangeException(nameof(PersistedTorrents));
         return this;
     }
+
+    // NaN compares false against every bound and cannot be serialized to JSON,
+    // so a plain "< 0" check would accept a value that breaks every later save.
+    private static bool IsFiniteNonNegative(double value) =>
+        double.IsFinite(value) && value >= 0;
 }

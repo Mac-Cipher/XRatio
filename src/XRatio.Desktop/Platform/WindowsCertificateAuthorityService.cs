@@ -12,6 +12,9 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
 {
     private const string MetadataFileName = "ca.json";
     private const long MaximumMetadataBytes = 16 * 1024;
+    private const int MaximumHostCertificates = 256;
+    // Leaf certificates last 30 days while the app can stay in the tray longer.
+    private static readonly TimeSpan HostCertificateRenewalWindow = TimeSpan.FromDays(1);
     private static readonly JsonSerializerOptions MetadataJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -19,6 +22,7 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
     };
     private readonly string _metadataPath;
     private readonly ICertificateTrustStore _certificateStore;
+    private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _rootGate = new(1, 1);
     private readonly ConcurrentDictionary<string, Lazy<Task<X509Certificate2>>> _hostCertificates =
         new(StringComparer.OrdinalIgnoreCase);
@@ -31,13 +35,15 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
 
     internal WindowsCertificateAuthorityService(
         string profileDirectory,
-        ICertificateTrustStore certificateStore)
+        ICertificateTrustStore certificateStore,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(certificateStore);
         var tlsDirectory = Path.Combine(profileDirectory, "tls");
         Directory.CreateDirectory(tlsDirectory);
         _metadataPath = Path.Combine(tlsDirectory, MetadataFileName);
         _certificateStore = certificateStore;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public PlatformCapability Capability { get; } = new(
@@ -95,22 +101,32 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
     public async Task RemoveTrustAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var metadata = await ReadMetadataAsync(cancellationToken);
-        var thumbprint = _root?.Thumbprint ?? metadata?.Thumbprint;
-        if (thumbprint is null)
-            return;
+        // Serialize with root creation: a concurrent request must not recreate
+        // or read the CA while it is being removed.
+        await _rootGate.WaitAsync(cancellationToken);
+        try
+        {
+            var metadata = await ReadMetadataAsync(cancellationToken);
+            var thumbprint = _root?.Thumbprint ?? metadata?.Thumbprint;
+            if (thumbprint is null)
+                return;
 
-        if (metadata is not null)
-            ValidateStoredRoots(metadata);
+            if (metadata is not null)
+                ValidateStoredRoots(metadata);
 
-        _certificateStore.RemoveTrusted(thumbprint);
-        _certificateStore.RemovePrivate(thumbprint);
+            _certificateStore.RemoveTrusted(thumbprint);
+            _certificateStore.RemovePrivate(thumbprint);
 
-        DisposeHostCertificates();
-        _root?.Dispose();
-        _root = null;
-        if (File.Exists(_metadataPath))
-            File.Delete(_metadataPath);
+            DisposeHostCertificates();
+            _root?.Dispose();
+            _root = null;
+            if (File.Exists(_metadataPath))
+                File.Delete(_metadataPath);
+        }
+        finally
+        {
+            _rootGate.Release();
+        }
     }
 
     public async Task<X509Certificate2> GetServerCertificateAsync(
@@ -119,8 +135,7 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
     {
         cancellationToken.ThrowIfCancellationRequested();
         CertificateAuthorityCertificates.ValidateHost(host);
-        if (_hostCertificates.Count >= 256 && !_hostCertificates.ContainsKey(host))
-            throw new InvalidOperationException("The per-host certificate cache limit has been reached.");
+        EvictHostCertificates(host);
 
         var lazy = _hostCertificates.GetOrAdd(
             host,
@@ -149,6 +164,34 @@ internal sealed class WindowsCertificateAuthorityService : ICertificateAuthority
         {
             CryptographicOperations.ZeroMemory(pkcs12);
         }
+    }
+
+    /// <summary>
+    /// Drops the entry for <paramref name="host"/> when it is about to expire and
+    /// keeps the cache bounded. Evicted certificates are left to the finalizer
+    /// because another connection may still be exporting them.
+    /// </summary>
+    private void EvictHostCertificates(string host)
+    {
+        if (_hostCertificates.TryGetValue(host, out var existing))
+        {
+            if (existing.IsValueCreated && existing.Value.IsCompletedSuccessfully &&
+                existing.Value.Result.NotAfter.ToUniversalTime() <=
+                _timeProvider.GetUtcNow().UtcDateTime + HostCertificateRenewalWindow)
+                _hostCertificates.TryRemove(
+                    new KeyValuePair<string, Lazy<Task<X509Certificate2>>>(host, existing));
+            return;
+        }
+
+        if (_hostCertificates.Count < MaximumHostCertificates)
+            return;
+
+        var oldest = _hostCertificates
+            .Where(item => item.Value.IsValueCreated && item.Value.Value.IsCompletedSuccessfully)
+            .OrderBy(item => item.Value.Value.Result.NotAfter)
+            .FirstOrDefault();
+        if (oldest.Value is not null)
+            _hostCertificates.TryRemove(oldest);
     }
 
     private async Task<X509Certificate2> GetOrCreateRootAsync(CancellationToken cancellationToken)

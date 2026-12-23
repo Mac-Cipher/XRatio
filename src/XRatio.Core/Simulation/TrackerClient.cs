@@ -69,6 +69,12 @@ public sealed class TrackerClient : ITrackerClient, IDisposable
         Uri originalUri,
         CancellationToken cancellationToken)
     {
+        // HttpClient.Timeout stops at the response headers when the body is
+        // streamed, so a tracker that stalls mid-body needs its own deadline.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_timeout != Timeout.InfiniteTimeSpan)
+            deadline.CancelAfter(_timeout);
+        cancellationToken = deadline.Token;
         var currentUri = originalUri;
         HttpResponseMessage? response = null;
         for (var redirect = 0; redirect <= 5; redirect++)
@@ -81,7 +87,10 @@ public sealed class TrackerClient : ITrackerClient, IDisposable
             if (!IsRedirect(response.StatusCode) || response.Headers.Location is null)
                 break;
             if (redirect == 5)
+            {
+                response.Dispose();
                 throw new HttpRequestException("Tracker redirect limit exceeded.");
+            }
             var next = response.Headers.Location.IsAbsoluteUri
                 ? response.Headers.Location
                 : new Uri(currentUri, response.Headers.Location);
@@ -137,7 +146,7 @@ public sealed class TrackerClient : ITrackerClient, IDisposable
 
         while (exception is not null)
         {
-            if (exception is TaskCanceledException or SocketException)
+            if (exception is OperationCanceledException or SocketException)
                 return true;
             exception = exception.InnerException!;
         }
@@ -162,7 +171,12 @@ public sealed class TrackerClient : ITrackerClient, IDisposable
         if (announce.Event != TrackerEvent.None)
             query.Append("&event=").Append(GetEventName(announce.Event));
 
-        return new Uri(string.Concat(announce.Tracker, separator, query.ToString()));
+        // Uri.ToString() unescapes characters and a fragment would swallow the
+        // query, so build from the escaped form without any fragment.
+        var tracker = announce.Tracker.GetComponents(
+            UriComponents.AbsoluteUri & ~UriComponents.Fragment,
+            UriFormat.UriEscaped);
+        return new Uri(string.Concat(tracker, separator, query.ToString()));
     }
 
     private HttpClient GetClient(SimulationProxyOptions options)

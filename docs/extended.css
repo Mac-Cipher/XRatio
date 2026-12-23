@@ -99,7 +99,7 @@
 /* Documentation has its own reading layout; product navigation remains shared. */
 .docs-shell { max-width: 1100px; width: calc(100% - 64px); margin: 65px auto 95px; display: grid; grid-template-columns: 210px minmax(0,1fr); gap: 80px; }
 .docs-toc { position: sticky; top: 130px; align-self: start; }
-.docs-toc>p { font-size: 10px; letter-spacing: 1px; color: var(--secondary); margin-bottom: 17px; }
+.docs-toc>p { font-size: 11px; letter-spacing: 1px; color: var(--secondary); margin-bottom: 17px; }
 .docs-toc nav { display: grid; gap: 4px; }
 .docs-toc nav a { padding: 9px 0; font-size: 13px; color: #424245; }
 .docs-toc nav a:hover { color: #0066cc; }

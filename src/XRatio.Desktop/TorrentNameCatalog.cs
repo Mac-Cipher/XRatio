@@ -13,6 +13,7 @@ internal sealed class TorrentNameCatalog
     private const int MaximumTorrentFiles = 4096;
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
     private readonly object _gate = new();
+    private readonly object _refreshGate = new();
     private readonly IReadOnlyList<string> _directories;
     private readonly Dictionary<string, CachedIdentity> _files = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
@@ -34,45 +35,51 @@ internal sealed class TorrentNameCatalog
             return _names.TryGetValue(infoHash, out var name) ? name : null;
     }
 
-    public void Refresh(bool force = false)
+    /// <summary>
+    /// Rescans the client metadata and returns whether any name changed. This
+    /// reads and parses files, so callers must run it away from the UI thread;
+    /// <see cref="Resolve"/> never waits for the scan.
+    /// </summary>
+    public bool Refresh(bool force = false)
     {
-        var now = DateTimeOffset.UtcNow;
-        lock (_gate)
+        lock (_refreshGate)
         {
+            var now = DateTimeOffset.UtcNow;
             if (!force && now - _lastRefresh < RefreshInterval)
-                return;
+                return false;
             _lastRefresh = now;
+            return Scan();
         }
+    }
 
+    private bool Scan()
+    {
         var currentFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nextNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in EnumerateTorrentFiles())
         {
             currentFiles.Add(path);
             var stamp = ReadStamp(path);
-            CachedIdentity identity;
-            lock (_gate)
+            if (!_files.TryGetValue(path, out var identity) || !identity.Matches(stamp))
             {
-                if (_files.TryGetValue(path, out var cached) && cached.Matches(stamp))
-                {
-                    identity = cached;
-                }
-                else
-                {
-                    identity = LoadIdentity(path, stamp);
-                    _files[path] = identity;
-                }
+                identity = LoadIdentity(path, stamp);
+                _files[path] = identity;
             }
 
             if (identity.Name is not null && identity.InfoHashHex is not null)
                 nextNames[identity.InfoHashHex] = identity.Name;
         }
 
+        foreach (var stale in _files.Keys.Where(path => !currentFiles.Contains(path)).ToArray())
+            _files.Remove(stale);
+
         lock (_gate)
         {
-            foreach (var stale in _files.Keys.Where(path => !currentFiles.Contains(path)).ToArray())
-                _files.Remove(stale);
+            var changed = _names.Count != nextNames.Count || nextNames.Any(item =>
+                !_names.TryGetValue(item.Key, out var name) ||
+                !string.Equals(name, item.Value, StringComparison.Ordinal));
             _names = nextNames;
+            return changed;
         }
     }
 

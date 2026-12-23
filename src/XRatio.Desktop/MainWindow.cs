@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Collections.Concurrent;
 using System.Net.Sockets;
@@ -53,6 +54,7 @@ public sealed partial class MainWindow : Window
     private const double UpdateIndicatorMaxExpandedWidth = 128;
     private const double UpdateIndicatorTransitionMilliseconds = 170;
     private const int ProxyActivityBatchSize = 128;
+    private static readonly TimeSpan ExitStepTimeout = TimeSpan.FromSeconds(8);
     private static readonly string[] ByteSuffixes = ["B", "KB", "MB", "GB", "TB"];
 
     private readonly ISettingsStore _store;
@@ -63,6 +65,7 @@ public sealed partial class MainWindow : Window
     private readonly Action _shutdown;
     private readonly AnnounceTransformer _transformer = new();
     private readonly SemaphoreSlim _settingsSaveGate = new(1, 1);
+    private readonly SemaphoreSlim _proxyLifecycleGate = new(1, 1);
     private readonly ListBox _activity = new();
     private readonly TabControl _tabs = new();
     private readonly ContentPresenter _tabContentHost = new();
@@ -80,6 +83,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _simulationAddFeedback = new();
     private readonly TextBlock _status = new();
     private readonly Border _statusIndicator = new();
+    private readonly Border _overviewProxyIndicator = new();
     private readonly Border _startupFailureBanner = new();
     private readonly TextBlock _startupFailureTitle = new();
     private readonly TextBlock _startupFailureDetail = new();
@@ -129,7 +133,6 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _onboardingTitle = new();
     private readonly TextBlock _onboardingIntro = new();
     private readonly TextBlock _onboardingStepCounter = new();
-    private readonly TextBlock _onboardingStepNumber = new();
     private readonly TextBlock _onboardingStepStatusIcon = new();
     private readonly TextBlock _onboardingStepStatus = new();
     private readonly TextBlock _onboardingStepTitle = new();
@@ -225,6 +228,9 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _simulationProxyAddress = new();
     private readonly TextBox _simulationProxyUsername = new();
     private readonly Dictionary<Guid, SimulationEntry> _simulationEntries = [];
+    // Saved sessions whose .torrent file could not be opened this time (moved
+    // file, unplugged drive). They are kept so the next save does not drop them.
+    private readonly List<SavedSimulationSession> _unavailableSimulations = [];
     private readonly ConcurrentQueue<ProxyEvent> _pendingProxyActivities = new();
     private readonly object _simulationRefreshGate = new();
     private readonly SemaphoreSlim _updateCheckGate = new(1, 1);
@@ -234,6 +240,9 @@ public sealed partial class MainWindow : Window
     private string _statusCanonicalText = "Loading configuration…";
     private HttpProxyServer? _proxy;
     private bool _exiting;
+    private bool _exitStarted;
+    private bool _simulationsLoaded;
+    private bool _torrentNamesRefreshing;
     private bool _paused;
     private bool _sessionPersisted;
     private bool _startupInitializationStarted;
@@ -512,9 +521,13 @@ public sealed partial class MainWindow : Window
             Query = string.Empty,
             Fragment = string.Empty
         };
+        // Trackers place the passkey before or after "announce", so check
+        // every segment rather than only the last one.
         var segments = builder.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length > 1 && LooksSensitive(segments[^1]))
-            builder.Path = "/" + string.Join('/', segments[..^1]) + "/••••••••";
+        if (segments.Any(LooksSensitive))
+            builder.Path = "/" + string.Join(
+                '/',
+                segments.Select(segment => LooksSensitive(segment) ? "••••••••" : segment));
         return builder.Uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.Unescaped);
     }
 
@@ -529,7 +542,8 @@ public sealed partial class MainWindow : Window
     }
 
     private static bool LooksSensitive(string value) =>
-        value.Length >= 20 && value.All(char.IsLetterOrDigit);
+        value.Length >= 16 && value.All(character =>
+            char.IsLetterOrDigit(character) || character is '-' or '_' or '.' or '~' or '%');
 
     private static SocketException? FindSocketException(Exception? exception)
     {
@@ -611,6 +625,8 @@ public sealed partial class MainWindow : Window
                 _torrentsRefreshPending = false;
                 RefreshTorrents();
             }
+            if (_tabs.SelectedIndex == 0)
+                UpdateOverviewMetrics();
         };
 
         var navigation = BuildNavigation();
@@ -675,46 +691,7 @@ public sealed partial class MainWindow : Window
         _suppressLanguageSelection = true;
         try
         {
-            foreach (var control in Descendants(surface))
-            {
-                if (AutomationProperties.GetName(control) is string accessibleName && !string.IsNullOrEmpty(accessibleName))
-                    AutomationProperties.SetName(control, UiText.TranslateMessage(accessibleName, _language));
-                if (ToolTip.GetTip(control) is string tooltipText)
-                    ToolTip.SetTip(control, UiText.TranslateMessage(tooltipText, _language));
-
-                switch (control)
-                {
-                    case TextBlock textBlock when Equals(textBlock.Tag, "OnboardingSidebarLabel"):
-                        // The compact navigation label is a product name, not a
-                        // localized sentence. Keep it stable in every locale.
-                        break;
-                    case TextBlock textBlock:
-                        textBlock.Text = UiText.TranslateMessage(textBlock.Text ?? string.Empty, _language);
-                        break;
-                    case Button button when button.Content is string buttonText:
-                        button.Content = UiText.TranslateMessage(buttonText, _language);
-                        break;
-                    case CheckBox checkBox when checkBox.Content is string checkBoxText:
-                        checkBox.Content = UiText.TranslateMessage(checkBoxText, _language);
-                        break;
-                    case TextBox textBox:
-                        textBox.PlaceholderText = UiText.TranslateMessage(textBox.PlaceholderText ?? string.Empty, _language);
-                        break;
-                    case TabItem tabItem when tabItem.Header is Control header:
-                        foreach (var headerText in Descendants(header).OfType<TextBlock>())
-                            headerText.Text = UiText.TranslateMessage(headerText.Text ?? string.Empty, _language);
-                        break;
-                    case MenuItem menuItem when menuItem.Header is string menuText:
-                        menuItem.Header = UiText.TranslateMessage(menuText, _language);
-                        break;
-                    case TabItem tabItem when tabItem.Header is string tabText:
-                        tabItem.Header = UiText.TranslateMessage(tabText, _language);
-                        break;
-                    case ComboBox comboBox:
-                        LocalizeComboItems(comboBox);
-                        break;
-                }
-            }
+            LocalizeTree(surface);
         }
         finally
         {
@@ -734,6 +711,51 @@ public sealed partial class MainWindow : Window
 
         if (root is Window window)
             window.Title = UiText.TranslateMessage(window.Title ?? string.Empty, _language);
+    }
+
+    /// <summary>Translates only the given subtree, without refreshing global surfaces.</summary>
+    private void LocalizeTree(Control surface)
+    {
+        foreach (var control in Descendants(surface))
+        {
+            if (AutomationProperties.GetName(control) is string accessibleName && !string.IsNullOrEmpty(accessibleName))
+                AutomationProperties.SetName(control, UiText.TranslateMessage(accessibleName, _language));
+            if (ToolTip.GetTip(control) is string tooltipText)
+                ToolTip.SetTip(control, UiText.TranslateMessage(tooltipText, _language));
+
+            switch (control)
+            {
+                case TextBlock textBlock when Equals(textBlock.Tag, "OnboardingSidebarLabel"):
+                    // The compact navigation label is a product name, not a
+                    // localized sentence. Keep it stable in every locale.
+                    break;
+                case TextBlock textBlock:
+                    textBlock.Text = UiText.TranslateMessage(textBlock.Text ?? string.Empty, _language);
+                    break;
+                case Button button when button.Content is string buttonText:
+                    button.Content = UiText.TranslateMessage(buttonText, _language);
+                    break;
+                case CheckBox checkBox when checkBox.Content is string checkBoxText:
+                    checkBox.Content = UiText.TranslateMessage(checkBoxText, _language);
+                    break;
+                case TextBox textBox:
+                    textBox.PlaceholderText = UiText.TranslateMessage(textBox.PlaceholderText ?? string.Empty, _language);
+                    break;
+                case TabItem tabItem when tabItem.Header is Control header:
+                    foreach (var headerText in Descendants(header).OfType<TextBlock>())
+                        headerText.Text = UiText.TranslateMessage(headerText.Text ?? string.Empty, _language);
+                    break;
+                case MenuItem menuItem when menuItem.Header is string menuText:
+                    menuItem.Header = UiText.TranslateMessage(menuText, _language);
+                    break;
+                case TabItem tabItem when tabItem.Header is string tabText:
+                    tabItem.Header = UiText.TranslateMessage(tabText, _language);
+                    break;
+                case ComboBox comboBox:
+                    LocalizeComboItems(comboBox);
+                    break;
+            }
+        }
     }
 
     private string L(string text) => UiText.TranslateMessage(text, _language);
@@ -1074,241 +1096,6 @@ public sealed partial class MainWindow : Window
         return header;
     }
 
-    private Control BuildOnboardingOverlay()
-    {
-        _onboardingOverlay.Tag = "OnboardingOverlay";
-        _onboardingOverlay.IsVisible = false;
-        _onboardingOverlay.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _onboardingOverlay.VerticalAlignment = VerticalAlignment.Stretch;
-        _onboardingOverlay.Background = Brushes.Transparent;
-
-        _onboardingClose.Tag = "OnboardingClose";
-        _onboardingClose.Content = BuildCloseGlyph(CloseGlyphSize);
-        ConfigureGuideButton(_onboardingClose);
-        _onboardingClose.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
-        _onboardingClose.FontSize = 13;
-        _onboardingClose.Foreground = XRatioPalette.Subtle;
-        _onboardingClose.Click += async (_, _) => await DismissOnboardingAsync();
-
-        _onboardingTitle.Text = "Onboarding";
-        _onboardingTitle.FontSize = 20;
-        _onboardingTitle.FontWeight = FontWeight.Bold;
-        _onboardingTitle.Foreground = XRatioPalette.Ink;
-        _onboardingTitle.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-
-        _onboardingIntro.Text = "Quick setup";
-        _onboardingIntro.FontSize = 11.5;
-        _onboardingIntro.Foreground = XRatioPalette.Muted;
-        _onboardingIntro.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-
-        _onboardingStepCounter.FontSize = 11.5;
-        _onboardingStepCounter.FontWeight = FontWeight.SemiBold;
-        _onboardingStepCounter.Foreground = XRatioPalette.Accent;
-        _onboardingStepCounter.VerticalAlignment = VerticalAlignment.Center;
-
-        _onboardingDots.Orientation = Orientation.Horizontal;
-        _onboardingDots.Spacing = 6;
-        _onboardingDots.VerticalAlignment = VerticalAlignment.Center;
-        for (var index = 0; index < OnboardingSteps.Count; index++)
-        {
-            _onboardingDots.Children.Add(new Border
-            {
-                Tag = index,
-                Width = 8,
-                Height = 8,
-                CornerRadius = new CornerRadius(4),
-                Background = XRatioPalette.Border,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
-
-        _onboardingStepTitle.FontSize = 17;
-        _onboardingStepTitle.FontWeight = FontWeight.SemiBold;
-        _onboardingStepTitle.Foreground = XRatioPalette.Ink;
-        _onboardingStepTitle.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        _onboardingStepDescription.FontSize = 12;
-        _onboardingStepDescription.Foreground = XRatioPalette.Muted;
-        _onboardingStepDescription.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        _onboardingStepDetail.FontSize = 11.5;
-        _onboardingStepDetail.Foreground = XRatioPalette.Ink;
-        _onboardingStepDetail.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-
-        var stepHeader = new StackPanel
-        {
-            Spacing = 4,
-            Children = { _onboardingStepTitle, _onboardingStepDescription }
-        };
-
-        var detail = new Border
-        {
-            Background = XRatioPalette.MetricSurface,
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(10, 8),
-            Child = _onboardingStepDetail
-        };
-
-        _onboardingAction.Tag = "OnboardingAction";
-        StyleButton(_onboardingAction, ButtonTone.Secondary, 178);
-        _onboardingAction.Click += async (_, _) => await RunOnboardingActionAsync();
-
-        _onboardingMarkDone.Tag = "OnboardingMarkDone";
-        _onboardingMarkDone.Content = "✓";
-        StyleButton(_onboardingMarkDone, ButtonTone.Quiet, 36);
-        _onboardingMarkDone.Width = 36;
-        _onboardingMarkDone.MinWidth = 36;
-        _onboardingMarkDone.Padding = new Thickness(0);
-        _onboardingMarkDone.CornerRadius = new CornerRadius(18);
-        ToolTip.SetTip(_onboardingMarkDone, L("Mark as done"));
-        _onboardingMarkDone.Click += async (_, _) => await MarkCurrentOnboardingStepAsync();
-
-        var stepActions = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 8,
-            Children = { _onboardingAction, Place(_onboardingMarkDone, column: 1) }
-        };
-
-        var stepCard = new Border
-        {
-            Background = XRatioPalette.Surface,
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14),
-            Child = new StackPanel
-            {
-                Spacing = 10,
-                Children = { stepHeader, detail, stepActions }
-            }
-        };
-
-        _onboardingPrevious.Tag = "OnboardingPrevious";
-        _onboardingPrevious.Content = "←";
-        StyleButton(_onboardingPrevious, ButtonTone.Quiet, 36);
-        _onboardingPrevious.Width = 36;
-        _onboardingPrevious.MinWidth = 36;
-        _onboardingPrevious.Padding = new Thickness(0);
-        _onboardingPrevious.Click += (_, _) =>
-        {
-            if (_onboardingStepIndex <= 0)
-                return;
-            _onboardingStepIndex--;
-            RefreshOnboarding();
-        };
-
-        _onboardingNext.Tag = "OnboardingNext";
-        _onboardingNext.Content = "→";
-        StyleButton(_onboardingNext, ButtonTone.Primary, 36);
-        _onboardingNext.Width = 36;
-        _onboardingNext.MinWidth = 36;
-        _onboardingNext.Padding = new Thickness(0);
-        _onboardingNext.Click += async (_, _) => await MoveToNextOnboardingStepAsync();
-
-        var footer = new Border
-        {
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(0, 12, 0, 0),
-            Child = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                Children =
-                {
-                    _onboardingPrevious,
-                    Place(_onboardingDots, column: 1),
-                    Place(_onboardingNext, column: 2)
-                }
-            }
-        };
-
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 12,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = "ONBOARDING",
-                    FontSize = 9.5,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = XRatioPalette.Accent,
-                    LetterSpacing = 1.15,
-                    VerticalAlignment = VerticalAlignment.Center
-                },
-                Place(_onboardingClose, column: 1)
-            }
-        };
-
-        var progress = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto"),
-            Children =
-            {
-                _onboardingStepCounter
-            }
-        };
-
-        var cardContent = new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                header,
-                new StackPanel
-                {
-                    Spacing = 5,
-                    Children = { _onboardingTitle }
-                },
-                progress,
-                stepCard,
-                footer
-            }
-        };
-
-        var card = new Border
-        {
-            Tag = "OnboardingCard",
-            Width = 460,
-            MinWidth = 320,
-            MaxWidth = 500,
-            MaxHeight = 500,
-            Margin = new Thickness(16),
-            Padding = new Thickness(16),
-            Background = XRatioPalette.Surface,
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = cardContent
-            }
-        };
-
-        _onboardingOverlay.Child = new Grid
-        {
-            Children =
-            {
-                new Border
-                {
-                    Background = new SolidColorBrush(Color.FromArgb(142, 8, 14, 24)),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
-                },
-                card
-            }
-        };
-        _onboardingBuilt = true;
-        RefreshOnboarding();
-        return _onboardingOverlay;
-    }
-
     // Reference-led overlay: one quiet surface, one concrete example, and a
     // single primary action. The previous implementation nested a second card
     // inside the dialog, which made the tour feel like a settings form.
@@ -1603,7 +1390,6 @@ public sealed partial class MainWindow : Window
         var step = OnboardingSteps[_onboardingStepIndex];
         var complete = IsOnboardingStepComplete(step);
         _onboardingStepCounter.Text = $"{_onboardingStepIndex + 1} {L("of")} {OnboardingSteps.Count}";
-        _onboardingStepNumber.Text = (_onboardingStepIndex + 1).ToString(CultureInfo.InvariantCulture);
         _onboardingStepStatusIcon.Text = complete ? "✓" : "○";
         _onboardingStepStatusIcon.Foreground = complete ? XRatioPalette.Positive : XRatioPalette.Subtle;
         _onboardingStepStatusIcon.IsVisible = false;
@@ -2262,7 +2048,22 @@ public sealed partial class MainWindow : Window
         close.Click += (_, _) => dialog.Close();
         dialog.Content = BuildGuideDialog(tabName, close);
         ApplyLocalization(dialog);
+        ApplyGuidePort(dialog, _settings.ListenPort);
         await dialog.ShowDialog(this);
+    }
+
+    /// <summary>
+    /// The translated guide names the default port. Show the configured one so
+    /// the instructions match the running proxy.
+    /// </summary>
+    internal static void ApplyGuidePort(Control guide, int port)
+    {
+        var defaultPort = new XRatioSettings().ListenPort.ToString(CultureInfo.InvariantCulture);
+        var currentPort = port.ToString(CultureInfo.InvariantCulture);
+        if (currentPort == defaultPort)
+            return;
+        foreach (var text in Descendants(guide).OfType<TextBlock>())
+            text.Text = text.Text?.Replace(defaultPort, currentPort, StringComparison.Ordinal);
     }
 
     private static Control BuildGuideDialog(string tabName, Button close)
@@ -2361,10 +2162,12 @@ public sealed partial class MainWindow : Window
         };
         foreach (var step in section.Steps)
         {
-            content.Children.Add(new StackPanel
+            // A horizontal StackPanel measures text with infinite width, which
+            // cuts long steps instead of wrapping them.
+            content.Children.Add(new Grid
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = 8,
                 Children =
                 {
                     new Border
@@ -2376,13 +2179,13 @@ public sealed partial class MainWindow : Window
                         Margin = new Thickness(2, 7, 0, 0),
                         VerticalAlignment = VerticalAlignment.Top
                     },
-                    new TextBlock
+                    Place(new TextBlock
                     {
                         Text = step,
                         FontSize = 12,
                         Foreground = XRatioPalette.Ink,
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                    }
+                    }, column: 1)
                 }
             });
         }
@@ -2752,10 +2555,10 @@ public sealed partial class MainWindow : Window
                 }
             }
         };
-        var trust = new StackPanel
+        var trust = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = 8,
             Margin = new Thickness(2, 2, 0, 0),
             Children =
             {
@@ -2767,13 +2570,13 @@ public sealed partial class MainWindow : Window
                     Background = XRatioPalette.Positive,
                     VerticalAlignment = VerticalAlignment.Center
                 },
-                new TextBlock
+                Place(new TextBlock
                 {
                     Text = "Tracker announces only — payloads and peer traffic remain untouched.",
                     FontSize = 12,
                     Foreground = XRatioPalette.Muted,
                     TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                }
+                }, column: 1)
             }
         };
         var onboarding = BuildOverviewOnboardingCard();
@@ -3186,302 +2989,18 @@ public sealed partial class MainWindow : Window
         return _overviewOnboardingCard;
     }
 
-    // Overview treatment follows the assistant-ui composition: a small focused
-    // card inside an intentionally quiet stage. The three slim layers behind it
-    // borrow the banner-stacking rhythm without turning the onboarding into a
-    // second dashboard.
-    private Control BuildOverviewOnboardingCardReference()
-    {
-        _overviewOnboardingCounter.FontSize = 10.5;
-        _overviewOnboardingCounter.FontWeight = FontWeight.SemiBold;
-        _overviewOnboardingCounter.Foreground = XRatioPalette.ReferenceMuted;
-        _overviewOnboardingCounter.VerticalAlignment = VerticalAlignment.Bottom;
-        _overviewOnboardingStatusIcon.FontSize = 13;
-        _overviewOnboardingStatusIcon.FontWeight = FontWeight.Bold;
-        _overviewOnboardingStatusIcon.VerticalAlignment = VerticalAlignment.Bottom;
-
-        _overviewOnboardingTitle.FontSize = 15.5;
-        _overviewOnboardingTitle.FontWeight = FontWeight.SemiBold;
-        _overviewOnboardingTitle.Foreground = XRatioPalette.ReferenceText;
-        _overviewOnboardingTitle.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        _overviewOnboardingDescription.FontSize = 12;
-        _overviewOnboardingDescription.Foreground = XRatioPalette.ReferenceMuted;
-        _overviewOnboardingDescription.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        _overviewOnboardingDetail.FontSize = 11.5;
-        _overviewOnboardingDetail.Foreground = XRatioPalette.ReferenceMuted;
-        _overviewOnboardingDetail.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-
-        _overviewOnboardingDots.Orientation = Orientation.Horizontal;
-        _overviewOnboardingDots.Spacing = 5;
-        _overviewOnboardingDots.HorizontalAlignment = HorizontalAlignment.Center;
-        _overviewOnboardingDots.VerticalAlignment = VerticalAlignment.Center;
-        _overviewOnboardingDots.Children.Clear();
-        for (var index = 0; index < OnboardingSteps.Count; index++)
-        {
-            _overviewOnboardingDots.Children.Add(new Border
-            {
-                Tag = index,
-                Width = 5,
-                Height = 5,
-                CornerRadius = new CornerRadius(3),
-                Background = XRatioPalette.ReferenceBorder,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
-
-        _overviewOnboardingAction.Tag = "OverviewOnboardingAction";
-        StyleButton(_overviewOnboardingAction, ButtonTone.Secondary, 0);
-        _overviewOnboardingAction.MinHeight = 36;
-        _overviewOnboardingAction.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _overviewOnboardingAction.HorizontalContentAlignment = HorizontalAlignment.Left;
-        _overviewOnboardingAction.Padding = new Thickness(11, 6);
-        _overviewOnboardingAction.CornerRadius = new CornerRadius(10);
-        _overviewOnboardingAction.Background = XRatioPalette.ReferenceField;
-        _overviewOnboardingAction.BorderBrush = XRatioPalette.ReferenceBorder;
-        _overviewOnboardingAction.BorderThickness = new Thickness(1);
-        _overviewOnboardingAction.Foreground = XRatioPalette.ReferenceText;
-        _overviewOnboardingAction.Click += async (_, _) => await RunOnboardingActionAsync();
-
-        _overviewOnboardingDone.Tag = "OverviewOnboardingDone";
-        _overviewOnboardingDone.Content = "✓";
-        StyleButton(_overviewOnboardingDone, ButtonTone.Quiet, 34);
-        _overviewOnboardingDone.Width = 34;
-        _overviewOnboardingDone.MinWidth = 34;
-        _overviewOnboardingDone.Height = 34;
-        _overviewOnboardingDone.MinHeight = 36;
-        _overviewOnboardingDone.Padding = new Thickness(0);
-        _overviewOnboardingDone.CornerRadius = new CornerRadius(17);
-        _overviewOnboardingDone.Background = XRatioPalette.ReferenceField;
-        _overviewOnboardingDone.BorderBrush = XRatioPalette.ReferenceBorder;
-        _overviewOnboardingDone.BorderThickness = new Thickness(1);
-        _overviewOnboardingDone.Foreground = XRatioPalette.ReferenceMuted;
-        _overviewOnboardingDone.IsVisible = false;
-        _overviewOnboardingDone.Click += async (_, _) => await MarkCurrentOnboardingStepAsync();
-
-        _overviewOnboardingPrevious.Tag = "OverviewOnboardingPrevious";
-        _overviewOnboardingPrevious.Content = "←";
-        StyleButton(_overviewOnboardingPrevious, ButtonTone.Quiet, 30);
-        _overviewOnboardingPrevious.Width = 30;
-        _overviewOnboardingPrevious.MinWidth = 30;
-        _overviewOnboardingPrevious.Height = 30;
-        _overviewOnboardingPrevious.MinHeight = 36;
-        _overviewOnboardingPrevious.Padding = new Thickness(0);
-        _overviewOnboardingPrevious.CornerRadius = new CornerRadius(15);
-        _overviewOnboardingPrevious.Background = XRatioPalette.ReferenceField;
-        _overviewOnboardingPrevious.BorderBrush = XRatioPalette.ReferenceBorder;
-        _overviewOnboardingPrevious.BorderThickness = new Thickness(1);
-        _overviewOnboardingPrevious.Foreground = XRatioPalette.ReferenceText;
-        _overviewOnboardingPrevious.Classes.Add("reference-pager");
-        _overviewOnboardingPrevious.Styles.Add(new Style(selector =>
-            selector.OfType<Button>().Class("reference-pager").Class(":disabled"))
-        {
-            Setters =
-            {
-                new Setter(Button.BackgroundProperty, XRatioPalette.ReferenceField),
-                new Setter(Button.BorderBrushProperty, XRatioPalette.ReferenceBorder),
-                new Setter(Button.ForegroundProperty, XRatioPalette.ReferenceSubtle),
-                new Setter(Button.OpacityProperty, 0.58)
-            }
-        });
-        _overviewOnboardingPrevious.Click += (_, _) =>
-        {
-            if (_onboardingStepIndex <= 0)
-                return;
-            _onboardingStepIndex--;
-            RefreshOnboarding();
-        };
-
-        _overviewOnboardingNext.Tag = "OverviewOnboardingNext";
-        _overviewOnboardingNext.Content = "→";
-        StyleButton(_overviewOnboardingNext, ButtonTone.Quiet, 30);
-        _overviewOnboardingNext.Width = 30;
-        _overviewOnboardingNext.MinWidth = 30;
-        _overviewOnboardingNext.Height = 30;
-        _overviewOnboardingNext.MinHeight = 36;
-        _overviewOnboardingNext.Padding = new Thickness(0);
-        _overviewOnboardingNext.CornerRadius = new CornerRadius(15);
-        _overviewOnboardingNext.Background = XRatioPalette.ReferenceField;
-        _overviewOnboardingNext.BorderBrush = XRatioPalette.ReferenceBorder;
-        _overviewOnboardingNext.BorderThickness = new Thickness(1);
-        _overviewOnboardingNext.Foreground = XRatioPalette.ReferenceText;
-        _overviewOnboardingNext.Click += async (_, _) => await MoveToNextOnboardingStepAsync();
-
-        var status = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 5,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _overviewOnboardingStatusIcon }
-        };
-
-        var actions = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 7,
-            Children =
-            {
-                _overviewOnboardingAction,
-                Place(_overviewOnboardingDone, column: 1)
-            }
-        };
-
-        var footer = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            ColumnSpacing = 8,
-            Margin = new Thickness(0, 1, 0, 0),
-            Children =
-            {
-                _overviewOnboardingPrevious,
-                Place(_overviewOnboardingDots, column: 1),
-                Place(_overviewOnboardingNext, column: 2)
-            }
-        };
-
-        var card = new Border
-        {
-            Width = 384,
-            MaxWidth = 384,
-            Background = XRatioPalette.ReferenceSurface,
-            BorderBrush = XRatioPalette.ReferenceBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(18),
-            Padding = new Thickness(18),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new Grid
-                    {
-                        ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                        ColumnSpacing = 8,
-                        Children =
-                        {
-                            _overviewOnboardingCounter,
-                            Place(status, column: 2)
-                        }
-                    },
-                    _overviewOnboardingTitle,
-                    _overviewOnboardingDescription,
-                    actions,
-                    footer
-                }
-            }
-        };
-
-        var stageContent = new Grid
-        {
-            ClipToBounds = true,
-            Children =
-            {
-                BuildOnboardingBannerGhost(382, 0.16, -50),
-                BuildOnboardingBannerGhost(398, 0.26, -26),
-                BuildOnboardingBannerGhost(414, 0.40, -6),
-                card
-            }
-        };
-
-        return new Border
-        {
-            Tag = "OverviewOnboardingCard",
-            Background = XRatioPalette.ReferenceCanvas,
-            BorderBrush = XRatioPalette.ReferenceBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(16, 14),
-            MinHeight = 252,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Child = new Grid
-            {
-                RowDefinitions = new RowDefinitions("Auto,*"),
-                RowSpacing = 3,
-                Children =
-                {
-                    new Grid
-                    {
-                        ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = "GET STARTED",
-                                FontSize = 9,
-                                FontWeight = FontWeight.Bold,
-                                Foreground = XRatioPalette.ReferenceMuted,
-                                LetterSpacing = 1.1,
-                                VerticalAlignment = VerticalAlignment.Center
-                            },
-                            Place(
-                                new TextBlock
-                                {
-                                    Text = "Onboarding",
-                                    FontSize = 11,
-                                    FontWeight = FontWeight.SemiBold,
-                                    Foreground = XRatioPalette.ReferenceText,
-                                    HorizontalAlignment = HorizontalAlignment.Right,
-                                    VerticalAlignment = VerticalAlignment.Center
-                                },
-                                column: 1)
-                        }
-                    },
-                    Place(stageContent, row: 1)
-                }
-            }
-        };
-    }
-
-    private static Control BuildOnboardingBannerGhost(double width, double opacity, double verticalOffset)
-    {
-        var line = new Border
-        {
-            Width = Math.Max(120, width * 0.42),
-            Height = 7,
-            CornerRadius = new CornerRadius(4),
-            Background = XRatioPalette.ReferenceBorder,
-            Opacity = 0.72
-        };
-        var dot = new Border
-        {
-            Width = 13,
-            Height = 13,
-            CornerRadius = new CornerRadius(7),
-            Background = XRatioPalette.ReferenceBorder,
-            Opacity = 0.72,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        return new Border
-        {
-            Width = width,
-            Height = 34,
-            Margin = new Thickness(0, verticalOffset, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderBrush = XRatioPalette.ReferenceBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(17),
-            Opacity = opacity,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 9,
-                Margin = new Thickness(11, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { dot, line }
-            }
-        };
-    }
-
     private Border BuildRuntimeHero()
     {
         _overviewProxyKpi.FontSize = 29;
         _overviewProxyKpi.FontWeight = FontWeight.Bold;
         _overviewProxyKpi.Foreground = XRatioPalette.Ink;
         _overviewProxyKpi.FontFeatures = XRatioPalette.TabularNumbers;
+        _overviewProxyIndicator.Width = 10;
+        _overviewProxyIndicator.Height = 10;
+        _overviewProxyIndicator.CornerRadius = new CornerRadius(5);
+        _overviewProxyIndicator.Background = XRatioPalette.Subtle;
+        _overviewProxyIndicator.VerticalAlignment = VerticalAlignment.Top;
+        _overviewProxyIndicator.Margin = new Thickness(0, 5, 0, 0);
         return new Border
         {
             Background = XRatioPalette.MetricSurface,
@@ -3518,17 +3037,7 @@ public sealed partial class MainWindow : Window
                             }
                         }
                     },
-                    Place(
-                        new Border
-                        {
-                            Width = 10,
-                            Height = 10,
-                            CornerRadius = new CornerRadius(5),
-                            Background = XRatioPalette.Subtle,
-                            VerticalAlignment = VerticalAlignment.Top,
-                            Margin = new Thickness(0, 5, 0, 0)
-                        },
-                        column: 1)
+                    Place(_overviewProxyIndicator, column: 1)
                 }
             }
         };
@@ -4092,7 +3601,7 @@ public sealed partial class MainWindow : Window
             _pendingTorrent = TorrentMetadata.Load(files[0].Path.LocalPath);
             _torrentPath.Tag = _pendingTorrent.SourcePath;
             UpdateSimulationPrivacyDisplay();
-            _simulationTracker.ItemsSource = _pendingTorrent.Trackers.Select(uri => uri.ToString()).ToArray();
+            _simulationTracker.ItemsSource = _pendingTorrent.Trackers.Select(uri => uri.AbsoluteUri).ToArray();
             _simulationTracker.SelectedIndex = 0;
             _simulationInfoHash.Text = _pendingTorrent.InfoHashHex;
             _simulationInfoSize.Text = FormatBytes(_pendingTorrent.TotalSize);
@@ -4230,7 +3739,7 @@ public sealed partial class MainWindow : Window
                 _pendingTorrent = TorrentMetadata.Load(settings.TorrentPath);
                 _torrentPath.Tag = _pendingTorrent.SourcePath;
                 UpdateSimulationPrivacyDisplay();
-                var trackers = _pendingTorrent.Trackers.Select(uri => uri.ToString()).ToArray();
+                var trackers = _pendingTorrent.Trackers.Select(uri => uri.AbsoluteUri).ToArray();
                 _simulationTracker.ItemsSource = trackers;
                 _simulationTracker.SelectedIndex = Math.Max(0, Array.IndexOf(trackers, settings.Tracker));
                 _simulationInfoHash.Text = _pendingTorrent.InfoHashHex;
@@ -4425,9 +3934,11 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception exception)
             {
+                _unavailableSimulations.Add(saved);
                 AddActivity($"Skipped saved simulation: {exception.Message}");
             }
         }
+        _simulationsLoaded = true;
         if (uniqueSessions.Length != savedSessions.Count)
         {
             await _simulationStore.SaveAsync(uniqueSessions);
@@ -4441,6 +3952,7 @@ public sealed partial class MainWindow : Window
         ? Task.CompletedTask
         : _simulationStore.SaveAsync(_simulationEntries.Values
             .Select(entry => SavedSimulationSession.FromOptions(entry.Options))
+            .Concat(_unavailableSimulations)
             .ToArray());
 
     private async Task StartSelectedSimulationAsync()
@@ -4473,8 +3985,16 @@ public sealed partial class MainWindow : Window
 
     private async Task StopSelectedSimulationAsync()
     {
-        if (GetSelectedSimulation() is { } entry)
+        if (GetSelectedSimulation() is not { } entry)
+            return;
+        try
+        {
             await entry.Session.StopAsync();
+        }
+        catch (Exception exception)
+        {
+            AddActivity($"Simulation stop failed: {exception.Message}");
+        }
     }
 
     private async Task UpdateSelectedSimulationAsync()
@@ -4508,10 +4028,22 @@ public sealed partial class MainWindow : Window
             return;
         entry.Session.Updated -= OnSimulationUpdated;
         entry.Session.Logged -= OnSimulationLogged;
-        await entry.Session.DisposeAsync();
-        await PersistSimulationsAsync();
         RefreshSimulationRows();
-        AddActivity($"Removed simulation: {entry.Options.Torrent.Name}.");
+        try
+        {
+            // Save first: the final tracker announce can take a while and must
+            // not bring a removed session back if the application exits.
+            await PersistSimulationsAsync();
+            AddActivity($"Removed simulation: {entry.Options.Torrent.Name}.");
+        }
+        catch (Exception exception)
+        {
+            AddActivity($"Simulation settings persistence error: {exception.Message}");
+        }
+        finally
+        {
+            await entry.Session.DisposeAsync();
+        }
     }
 
     private SimulationEntry? GetSelectedSimulation()
@@ -4564,12 +4096,13 @@ public sealed partial class MainWindow : Window
             _simulationRefreshScheduled = false;
         }
 
-        if (!_exiting && selectedId is { } id)
+        if (!_exiting && selectedId is not null)
         {
             if (_tabs.SelectedIndex == 2)
-                RefreshSimulationRows(id);
+                UpdateLiveSimulationRows();
             else
                 _simulationRowsRefreshPending = true;
+            UpdateSimulationKpi();
         }
 
         var schedule = false;
@@ -4590,6 +4123,40 @@ public sealed partial class MainWindow : Window
     {
         var name = sender is SimulationSession session ? session.Snapshot.Name : "Simulation";
         Dispatcher.UIThread.Post(() => AddActivity($"{name}: {message}"));
+    }
+
+    /// <summary>
+    /// Applies live counters to the existing rows. Keeping the containers
+    /// preserves the user's selection and scroll position, and only sessions
+    /// whose snapshot changed are redrawn.
+    /// </summary>
+    private void UpdateLiveSimulationRows()
+    {
+        var items = _simulations.Items.OfType<ListBoxItem>().ToArray();
+        if (items.Length != _simulationEntries.Count ||
+            items.Any(item => item.Tag is not SimulationRow row || !_simulationEntries.ContainsKey(row.Id)))
+        {
+            RefreshSimulationRows();
+            return;
+        }
+
+        var stateChanged = false;
+        foreach (var item in items)
+        {
+            var previous = (SimulationRow)item.Tag!;
+            var current = new SimulationRow(_simulationEntries[previous.Id].Session.Snapshot);
+            if (current == previous)
+                continue;
+
+            stateChanged |= current.Snapshot.State != previous.Snapshot.State;
+            var content = BuildSimulationContent(current);
+            LocalizeTree(content);
+            item.Tag = current;
+            item.Content = content;
+        }
+
+        if (stateChanged)
+            UpdateSimulationActionState();
     }
 
     private void RefreshSimulationRows(Guid? selectedId = null)
@@ -4643,7 +4210,16 @@ public sealed partial class MainWindow : Window
         StyleButton(_simulationRemoveAction, ButtonTone.Danger, minWidth: 104);
     }
 
-    private ListBoxItem BuildSimulationListItem(SimulationRow row)
+    private ListBoxItem BuildSimulationListItem(SimulationRow row) => new()
+    {
+        Tag = row,
+        Content = BuildSimulationContent(row),
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Padding = new Thickness(0),
+        MinHeight = 80
+    };
+
+    private Control BuildSimulationContent(SimulationRow row)
     {
         var snapshot = row.Snapshot;
         var accountName = string.IsNullOrWhiteSpace(snapshot.AccountName)
@@ -4804,14 +4380,7 @@ public sealed partial class MainWindow : Window
                 }
             }
         };
-        return new ListBoxItem
-        {
-            Tag = row,
-            Content = content,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(0),
-            MinHeight = 80
-        };
+        return content;
     }
 
     private static Border BuildSimulationMetric(
@@ -4855,12 +4424,14 @@ public sealed partial class MainWindow : Window
 
     private async Task StopAllSimulationsAsync()
     {
-        foreach (var entry in _simulationEntries.Values)
+        // Stop in parallel: one unreachable tracker takes up to a minute to
+        // time out, and those delays would otherwise add up on exit.
+        await Task.WhenAll(_simulationEntries.Values.Select(entry =>
         {
             entry.Session.Updated -= OnSimulationUpdated;
             entry.Session.Logged -= OnSimulationLogged;
-            await entry.Session.DisposeAsync();
-        }
+            return entry.Session.DisposeAsync().AsTask();
+        }));
     }
 
     private static long ParseKiBPerSecond(TextBox input, string name)
@@ -5248,7 +4819,7 @@ public sealed partial class MainWindow : Window
             _language = SelectedLanguage();
             ApplyLocalization();
             UpdateSimulationStopEditor();
-            RefreshTorrents();
+            RefreshTorrents(rebuild: true);
             RefreshSimulationRows();
             RefreshActivityLocalization();
             LanguageChanged?.Invoke(_language);
@@ -5665,8 +5236,11 @@ public sealed partial class MainWindow : Window
                 var executablePath = UpdateInstaller.GetCurrentExecutablePath();
                 if (result.ExecutableDownloadUri is not null &&
                     result.ExecutableChecksumUri is not null &&
-                    UpdateInstaller.CanAutoUpdate(executablePath))
+                    UpdateInstaller.CanAutoUpdate(executablePath) &&
+                    IsVisible)
                 {
+                    // A dialog cannot be owned by a window hidden in the tray.
+                    // The update badge stays available until it is opened.
                     await InstallLatestUpdateAsync();
                 }
             }
@@ -6196,7 +5770,7 @@ public sealed partial class MainWindow : Window
             }
 
             ApplyLocalization();
-            RefreshTorrents();
+            RefreshTorrents(rebuild: true);
             RefreshSimulationRows();
             RefreshActivityLocalization();
             LanguageChanged?.Invoke(_language);
@@ -6259,11 +5833,12 @@ public sealed partial class MainWindow : Window
                 _startMinimized.IsChecked = false;
             MarkSettingsDirty();
         };
-        _startMinimized.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == ToggleButton.IsCheckedProperty)
-                MarkSettingsDirty();
-        };
+        foreach (var toggle in new[] { _autoStart, _startMinimized })
+            toggle.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == ToggleButton.IsCheckedProperty)
+                    MarkSettingsDirty();
+            };
         _certificateConsent.Content =
             "I understand that XRatio will add its installation CA to my Windows user trust store.";
         ConfigureCheckBox(_certificateConsent);
@@ -6333,12 +5908,51 @@ public sealed partial class MainWindow : Window
             {
                 BuildTabHeading("Platform", "System integrations and HTTPS trust live here."),
                 startup,
+                BuildPlatformSaveRow(),
                 https
             }
         };
         _platformScroller.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _platformScroller.Content = content;
         return _platformScroller;
+    }
+
+    /// <summary>
+    /// The startup options are part of the saved settings, so this tab needs its
+    /// own save action. It mirrors the state of the one in the Settings tab.
+    /// </summary>
+    private Grid BuildPlatformSaveRow()
+    {
+        var save = CreateButton("Save changes", ButtonTone.Primary, 112);
+        save.Tag = "PlatformSaveAction";
+        save.IsEnabled = _settingsSaveAction.IsEnabled;
+        save.Click += async (_, _) => await SaveAndApplyAsync();
+        var status = new TextBlock
+        {
+            Text = _settingsSaveStatus.Text,
+            FontSize = 12,
+            Foreground = _settingsSaveStatus.Foreground,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        };
+        _settingsSaveAction.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsEnabledProperty)
+                save.IsEnabled = _settingsSaveAction.IsEnabled;
+        };
+        _settingsSaveStatus.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TextBlock.TextProperty)
+                status.Text = _settingsSaveStatus.Text;
+            else if (args.Property == TextBlock.ForegroundProperty)
+                status.Foreground = _settingsSaveStatus.Foreground;
+        };
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = 12,
+            Children = { save, Place(status, column: 1) }
+        };
     }
 
     private async void OnOpened(object? sender, EventArgs e)
@@ -6396,8 +6010,11 @@ public sealed partial class MainWindow : Window
             }
             await RefreshCertificateStatusAsync();
             await StartProxyAsync();
-            RefreshTorrentClientDetection();
-            _torrentNames.Refresh(force: true);
+            // Process and PATH lookups can be slow (network paths), so they
+            // must not hold the first interactive frame.
+            _detectedTorrentClient = await Task.Run(TorrentClientDetector.Find);
+            _torrentClientDetectionComplete = true;
+            RefreshOnboarding();
             RefreshTorrents();
             // Initialization can update bound controls asynchronously. Reassert
             // the clean baseline once the first runtime state is ready.
@@ -6492,18 +6109,52 @@ public sealed partial class MainWindow : Window
 
     public async Task PrepareForExitAsync()
     {
+        if (_exitStarted)
+            return;
+        _exitStarted = true;
         _exiting = true;
-        _simulationFormSaveCancellation?.Cancel();
-        if (_settingsLoaded)
-            _settings = _settings with { SimulationForm = CaptureSimulationFormSettings() };
-        await PersistSimulationsAsync();
-        await StopAllSimulationsAsync();
-        await PersistSessionTotalsAsync();
-        await StopProxyAsync();
-        if (_certificates is IDisposable disposableCertificates)
-            disposableCertificates.Dispose();
-        Close();
-        _shutdown();
+        try
+        {
+            _simulationFormSaveCancellation?.Cancel();
+            // Never write state that was not loaded first: exiting after a
+            // failed startup would replace the saved profile with defaults.
+            if (_simulationsLoaded)
+                await RunExitStepAsync(PersistSimulationsAsync);
+            await RunExitStepAsync(StopProxyAsync);
+            if (_settingsLoaded)
+            {
+                _settings = _settings with { SimulationForm = CaptureSimulationFormSettings() };
+                await RunExitStepAsync(PersistSessionTotalsAsync);
+            }
+            await RunExitStepAsync(StopAllSimulationsAsync);
+            if (_certificates is IDisposable disposableCertificates)
+                disposableCertificates.Dispose();
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceError($"XRatio exit cleanup failed: {exception}");
+        }
+        finally
+        {
+            Close();
+            _shutdown();
+        }
+    }
+
+    /// <summary>
+    /// Runs one shutdown step with a deadline. A failing or slow step must not
+    /// skip the next ones or leave a process that can no longer be closed.
+    /// </summary>
+    private static async Task RunExitStepAsync(Func<Task> step)
+    {
+        try
+        {
+            await step().WaitAsync(ExitStepTimeout);
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceError($"XRatio exit step failed: {exception}");
+        }
     }
 
     private async Task PersistSessionTotalsAsync()
@@ -6637,6 +6288,34 @@ public sealed partial class MainWindow : Window
 
     private async Task StartProxyAsync()
     {
+        await _proxyLifecycleGate.WaitAsync();
+        try
+        {
+            await StartProxyCoreAsync();
+        }
+        finally
+        {
+            _proxyLifecycleGate.Release();
+        }
+    }
+
+    // Start and stop are serialized: stopping waits for active connections, and
+    // a start during that time would leave a listener nothing references.
+    private async Task StopProxyAsync()
+    {
+        await _proxyLifecycleGate.WaitAsync();
+        try
+        {
+            await StopProxyCoreAsync();
+        }
+        finally
+        {
+            _proxyLifecycleGate.Release();
+        }
+    }
+
+    private async Task StartProxyCoreAsync()
+    {
         if (_proxy?.IsRunning == true)
             return;
         _proxy = new HttpProxyServer(
@@ -6673,7 +6352,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task StopProxyAsync()
+    private async Task StopProxyCoreAsync()
     {
         if (_proxy is null)
             return;
@@ -6734,8 +6413,8 @@ public sealed partial class MainWindow : Window
                 var disposition = activity.Disposition.ToString();
                 AddActivity(
                     $"{disposition}: {activity.Message}",
-                    disposition.Contains("fail", StringComparison.OrdinalIgnoreCase)
-                        ? ActivityLevel.Error
+                    activity.Disposition == AnnounceDisposition.RejectedInvalid
+                        ? ActivityLevel.Warning
                         : ActivityLevel.Info,
                     "Proxy",
                     activity.Timestamp,
@@ -6781,7 +6460,7 @@ public sealed partial class MainWindow : Window
             do
             {
                 Interlocked.Exchange(ref _torrentPersistenceRequested, 0);
-                await Task.Delay(TimeSpan.FromMilliseconds(250));
+                await Task.Delay(TimeSpan.FromSeconds(1));
                 await PersistTorrentStatesAsync();
             }
             while (!_exiting && Volatile.Read(ref _torrentPersistenceRequested) != 0);
@@ -6834,31 +6513,95 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RefreshTorrents()
+    private void RefreshTorrents(bool rebuild = false)
+    {
+        RenderTorrents(rebuild);
+        _ = RefreshTorrentNamesAsync();
+    }
+
+    private async Task RefreshTorrentNamesAsync()
+    {
+        if (_torrentNamesRefreshing)
+            return;
+        _torrentNamesRefreshing = true;
+        try
+        {
+            // Large libraries hold thousands of .torrent files. Parsing them on
+            // the UI thread froze the window at startup.
+            if (await Task.Run(() => _torrentNames.Refresh()) && !_exiting)
+                RenderTorrents();
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceWarning($"Torrent names could not be refreshed: {exception.Message}");
+        }
+        finally
+        {
+            _torrentNamesRefreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes the list with the tracked torrents. Unchanged rows keep
+    /// their controls, so one announce does not redraw the whole library.
+    /// <paramref name="rebuild"/> recreates every row after a language change.
+    /// </summary>
+    private void RenderTorrents(bool rebuild = false)
     {
         _torrentsRefreshPending = false;
         var selectedHash = GetSelectedTorrentRow()?.Snapshot.InfoHash;
-        _torrentNames.Refresh();
-        _torrents.Items.Clear();
+        var existing = new Dictionary<string, ListBoxItem>(StringComparer.Ordinal);
+        if (rebuild)
+            _torrents.Items.Clear();
+        else
+            foreach (var item in _torrents.Items.OfType<ListBoxItem>())
+                if (item.Tag is TorrentRow known)
+                    existing[known.Snapshot.InfoHash] = item;
+        var desired = new List<ListBoxItem>();
         var torrents = _transformer.GetSnapshots();
+        var seedOnly = _transformer.IsSeedOnlyStandby;
         foreach (var torrent in torrents)
         {
             var name = _torrentNames.Resolve(torrent.InfoHash) ?? "Torrent";
-            var row = new TorrentRow(torrent, L(GetTorrentStatus(torrent)), name);
-            var item = BuildTorrentListItem(row);
-            _torrents.Items.Add(item);
-            if (torrent.InfoHash == selectedHash)
-                _torrents.SelectedItem = item;
+            var row = new TorrentRow(torrent, L(GetTorrentStatus(torrent, seedOnly)), name);
+            desired.Add(existing.TryGetValue(torrent.InfoHash, out var item) && Equals(item.Tag, row)
+                ? item
+                : BuildTorrentListItem(row));
         }
+        SynchronizeItems(_torrents.Items, desired);
+        if (selectedHash is not null &&
+            GetSelectedTorrentRow()?.Snapshot.InfoHash != selectedHash)
+            _torrents.SelectedItem = desired.FirstOrDefault(item =>
+                item.Tag is TorrentRow selected && selected.Snapshot.InfoHash == selectedHash);
         _torrentsEmptyState.IsVisible = _torrents.ItemCount == 0;
         UpdateOverviewMetrics(torrents);
     }
 
-    private string GetTorrentStatus(TorrentSnapshot torrent)
+    /// <summary>
+    /// Makes <paramref name="items"/> match <paramref name="desired"/> with the
+    /// fewest removals and insertions for lists ordered by recent activity.
+    /// </summary>
+    private static void SynchronizeItems(ItemCollection items, IReadOnlyList<ListBoxItem> desired)
+    {
+        var wanted = desired.ToHashSet();
+        for (var index = items.Count - 1; index >= 0; index--)
+            if (items[index] is not ListBoxItem item || !wanted.Contains(item))
+                items.RemoveAt(index);
+
+        for (var index = 0; index < desired.Count; index++)
+        {
+            if (index < items.Count && ReferenceEquals(items[index], desired[index]))
+                continue;
+            items.Remove(desired[index]);
+            items.Insert(index, desired[index]);
+        }
+    }
+
+    private string GetTorrentStatus(TorrentSnapshot torrent, bool seedOnly)
     {
         if (_paused)
             return "Paused";
-        if (_transformer.IsSeedOnlyStandby)
+        if (seedOnly)
             return "Seed-only standby";
         return torrent.IncompletePeers < _settings.MinimumPeers
             ? "Waiting for leechers"
@@ -6895,7 +6638,8 @@ public sealed partial class MainWindow : Window
 
         if (_transformer.ResetTorrent(row.Snapshot.InfoHash))
         {
-            RefreshTorrents();
+            RefreshTorrents(rebuild: true);
+            RequestTorrentStatePersistence();
             AddActivity($"Reset stats for torrent hash: {AbbreviateHash(row.Snapshot.InfoHash)}");
         }
     }
@@ -7527,47 +7271,6 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private static Border BuildPanelSection(string title, string subtitle, Control body)
-    {
-        return new Border
-        {
-            Background = XRatioPalette.Surface,
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(20),
-            Child = new StackPanel
-            {
-                Spacing = 14,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Spacing = 3,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = title,
-                                FontSize = 13,
-                                FontWeight = FontWeight.Bold,
-                                Foreground = XRatioPalette.Ink
-                            },
-                            new TextBlock
-                            {
-                                Text = subtitle,
-                                FontSize = 11.5,
-                                Foreground = XRatioPalette.Muted,
-                                TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                            }
-                        }
-                    },
-                    body
-                }
-            }
-        };
-    }
-
     private static Border BuildSettingsSection(
         string title,
         string subtitle,
@@ -7985,12 +7688,18 @@ public sealed partial class MainWindow : Window
             : _proxy?.IsRunning == true
                 ? _paused ? XRatioPalette.Warning : XRatioPalette.Positive
                 : XRatioPalette.Subtle;
+        _overviewProxyIndicator.Background = _statusIndicator.Background;
         var snapshots = torrents ?? _transformer.GetSnapshots();
         _overviewTorrentKpi.Text = snapshots.Count.ToString(CultureInfo.InvariantCulture);
-        var active = _simulationEntries.Values.Count(entry => entry.Session.State == SimulationState.Running);
-        _overviewSimulationKpi.Text = $"{active} / {_simulationEntries.Count}";
+        UpdateSimulationKpi();
         _overviewReportedKpi.Text = FormatBytes(snapshots.Sum(torrent => torrent.ReportedUploadedTotal));
         RefreshOnboarding();
+    }
+
+    private void UpdateSimulationKpi()
+    {
+        var active = _simulationEntries.Values.Count(entry => entry.Session.State == SimulationState.Running);
+        _overviewSimulationKpi.Text = $"{active} / {_simulationEntries.Count}";
     }
 
     private static void ConfigureTextBox(TextBox input, string watermark)
@@ -8774,139 +8483,6 @@ public sealed partial class MainWindow : Window
         group.Children.Add(_onboardingChecklistContainer);
 
         return group;
-    }
-
-    private Control BuildOnboardingSidebarCard()
-    {
-        _onboardingSidebarCounter.FontSize = 10;
-        _onboardingSidebarCounter.FontWeight = FontWeight.SemiBold;
-        _onboardingSidebarCounter.Foreground = XRatioPalette.Subtle;
-        _onboardingSidebarCounter.VerticalAlignment = VerticalAlignment.Center;
-
-        _onboardingSidebarStatusIcon.FontSize = 14;
-        _onboardingSidebarStatusIcon.FontWeight = FontWeight.Bold;
-        _onboardingSidebarStatusIcon.VerticalAlignment = VerticalAlignment.Center;
-
-        _onboardingSidebarTitle.FontSize = 13;
-        _onboardingSidebarTitle.FontWeight = FontWeight.SemiBold;
-        _onboardingSidebarTitle.Foreground = XRatioPalette.Ink;
-        _onboardingSidebarTitle.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-
-        _onboardingSidebarDots.Orientation = Orientation.Horizontal;
-        _onboardingSidebarDots.Spacing = 4;
-        _onboardingSidebarDots.HorizontalAlignment = HorizontalAlignment.Center;
-        for (var index = 0; index < OnboardingSteps.Count; index++)
-        {
-            _onboardingSidebarDots.Children.Add(new Border
-            {
-                Tag = index,
-                Width = 5,
-                Height = 5,
-                CornerRadius = new CornerRadius(3),
-                Background = XRatioPalette.Border,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
-
-        _onboardingSidebarAction.Tag = "OnboardingSidebarAction";
-        StyleButton(_onboardingSidebarAction, ButtonTone.Primary, 0);
-        _onboardingSidebarAction.MinHeight = 36;
-        _onboardingSidebarAction.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _onboardingSidebarAction.Padding = new Thickness(9, 5);
-        _onboardingSidebarAction.CornerRadius = new CornerRadius(17);
-        _onboardingSidebarAction.Click += async (_, _) =>
-            await OpenOnboardingSidebarStepAsync(_onboardingStepIndex);
-
-        _onboardingSidebarDone.Tag = "OnboardingSidebarDone";
-        StyleButton(_onboardingSidebarDone, ButtonTone.Quiet, 0);
-        _onboardingSidebarDone.MinHeight = 36;
-        _onboardingSidebarDone.MinWidth = 36;
-        _onboardingSidebarDone.Width = 36;
-        _onboardingSidebarDone.Padding = new Thickness(0);
-        _onboardingSidebarDone.CornerRadius = new CornerRadius(18);
-        _onboardingSidebarDone.Click += async (_, _) => await MarkCurrentOnboardingStepAsync();
-
-        _onboardingSidebarPrevious.Tag = "OnboardingSidebarPrevious";
-        _onboardingSidebarPrevious.Content = "←";
-        StyleButton(_onboardingSidebarPrevious, ButtonTone.Quiet, 30);
-        _onboardingSidebarPrevious.Width = 30;
-        _onboardingSidebarPrevious.MinWidth = 30;
-        _onboardingSidebarPrevious.Height = 36;
-        _onboardingSidebarPrevious.MinHeight = 36;
-        _onboardingSidebarPrevious.Padding = new Thickness(0);
-        _onboardingSidebarPrevious.CornerRadius = new CornerRadius(18);
-        _onboardingSidebarPrevious.Click += (_, _) =>
-        {
-            if (_onboardingStepIndex <= 0)
-                return;
-            _onboardingStepIndex--;
-            RefreshOnboarding();
-        };
-
-        _onboardingSidebarNext.Tag = "OnboardingSidebarNext";
-        _onboardingSidebarNext.Content = "→";
-        StyleButton(_onboardingSidebarNext, ButtonTone.Quiet, 30);
-        _onboardingSidebarNext.Width = 30;
-        _onboardingSidebarNext.MinWidth = 30;
-        _onboardingSidebarNext.Height = 36;
-        _onboardingSidebarNext.MinHeight = 36;
-        _onboardingSidebarNext.Padding = new Thickness(0);
-        _onboardingSidebarNext.CornerRadius = new CornerRadius(18);
-        _onboardingSidebarNext.Click += async (_, _) => await MoveToNextOnboardingStepAsync();
-
-        var actions = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 6,
-            Children =
-            {
-                _onboardingSidebarAction,
-                Place(_onboardingSidebarDone, column: 1)
-            }
-        };
-
-        var footer = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            ColumnSpacing = 6,
-            Children =
-            {
-                _onboardingSidebarPrevious,
-                Place(_onboardingSidebarDots, column: 1),
-                Place(_onboardingSidebarNext, column: 2)
-            }
-        };
-
-        return new Border
-        {
-            Tag = "OnboardingSidebarCard",
-            Background = XRatioPalette.MetricSurface,
-            BorderBrush = XRatioPalette.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(9),
-            ClipToBounds = true,
-            Child = new StackPanel
-            {
-                Spacing = 7,
-                Children =
-                {
-                    new Grid
-                    {
-                        ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
-                        ColumnSpacing = 7,
-                        Children =
-                        {
-                            _onboardingSidebarTitle,
-                            Place(_onboardingSidebarStatusIcon, column: 2),
-                            Place(_onboardingSidebarCounter, column: 1)
-                        }
-                    },
-                    actions,
-                    footer
-                }
-            }
-        };
     }
 
     // The sidebar is the persistent checklist. It uses the compact List variant

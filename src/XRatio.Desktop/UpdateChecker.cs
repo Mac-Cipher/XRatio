@@ -53,12 +53,11 @@ internal static class UpdateChecker
         {
             return Failure(currentVersion, "Update check cancelled.");
         }
-        catch (HttpRequestException exception)
+        catch (Exception exception) when (
+            exception is HttpRequestException or IOException or OperationCanceledException or
+                JsonException or InvalidOperationException)
         {
-            return Failure(currentVersion, exception.Message);
-        }
-        catch (JsonException exception)
-        {
+            // Covers the client timeout and JSON with unexpected value kinds.
             return Failure(currentVersion, exception.Message);
         }
     }
@@ -103,7 +102,10 @@ internal static class UpdateChecker
         var releaseUrl = release.TryGetProperty("html_url", out var urlElement)
             ? urlElement.GetString()
             : null;
-        Uri.TryCreate(releaseUrl, UriKind.Absolute, out var releaseUri);
+        // These links are opened in the browser: accept only this repository.
+        if (!Uri.TryCreate(releaseUrl, UriKind.Absolute, out var releaseUri) ||
+            !UpdateInstaller.IsTrustedReleasePage(releaseUri))
+            releaseUri = null;
         var downloadUri = ParseDownloadUri(release);
         var executableDownloadUri = ParseAssetUri(release, "XRatio.exe");
         var executableChecksumUri = ParseAssetUri(release, "XRatio.exe.sha256");
@@ -133,7 +135,8 @@ internal static class UpdateChecker
                 continue;
 
             if (asset.TryGetProperty("browser_download_url", out var downloadElement) &&
-                Uri.TryCreate(downloadElement.GetString(), UriKind.Absolute, out var downloadUri))
+                Uri.TryCreate(downloadElement.GetString(), UriKind.Absolute, out var downloadUri) &&
+                UpdateInstaller.IsTrustedReleaseAsset(downloadUri))
                 return downloadUri;
         }
 
@@ -155,7 +158,8 @@ internal static class UpdateChecker
                          nameElement.GetString()?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true)))
         {
             if (asset.TryGetProperty("browser_download_url", out var downloadElement) &&
-                Uri.TryCreate(downloadElement.GetString(), UriKind.Absolute, out var downloadUri))
+                Uri.TryCreate(downloadElement.GetString(), UriKind.Absolute, out var downloadUri) &&
+                UpdateInstaller.IsTrustedReleaseAsset(downloadUri))
                 return downloadUri;
         }
 

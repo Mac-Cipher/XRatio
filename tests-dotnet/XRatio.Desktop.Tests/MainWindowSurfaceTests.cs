@@ -180,6 +180,12 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void Constructor_BuildsEssentialDesktopSurface()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(Constructor_BuildsEssentialDesktopSurfaceCore);
+    }
+
+    private static void Constructor_BuildsEssentialDesktopSurfaceCore()
+    {
         Assert.True(MainWindow.ShouldStartMinimized(
             trayAvailable: true,
             startMinimizedSetting: true,
@@ -216,8 +222,6 @@ public sealed class MainWindowSurfaceTests
 
         if (!OperatingSystem.IsWindows())
             return;
-
-        EnsureAvaloniaSetup();
 
         using (var guideScreenshot = AssetLoader.Open(new Uri("avares://XRatio/Assets/qbittorrent-proxy-settings.png")))
             Assert.True(guideScreenshot.Length > 0);
@@ -1151,10 +1155,14 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void DismissedOnboarding_UpdatesReplayStatusInsteadOfStayingInLoadingState()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(DismissedOnboarding_UpdatesReplayStatusInsteadOfStayingInLoadingStateCore);
+    }
+
+    private static void DismissedOnboarding_UpdatesReplayStatusInsteadOfStayingInLoadingStateCore()
+    {
         if (!OperatingSystem.IsWindows())
             return;
-
-        EnsureAvaloniaSetup();
 
         var window = new MainWindow(
             new InMemorySettingsStore(),
@@ -1262,6 +1270,14 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void PointerPressedOutsideFocusableControlClearsFocus()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(PointerPressedOutsideFocusableControlClearsFocusCore);
+        else
+            PointerPressedOutsideFocusableControlClearsFocusCore();
+    }
+
+    private static void PointerPressedOutsideFocusableControlClearsFocusCore()
+    {
         var root = new Grid();
         var input = new TextBox();
         var toggle = new CheckBox();
@@ -1316,8 +1332,13 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void AuditCorrections_ExposeNamesAndLinkedLabelsInBothLanguages()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(AuditCorrections_ExposeNamesAndLinkedLabelsInBothLanguagesCore);
+    }
+
+    private static void AuditCorrections_ExposeNamesAndLinkedLabelsInBothLanguagesCore()
+    {
         if (!OperatingSystem.IsWindows()) return;
-        EnsureAvaloniaSetup();
         var window = new MainWindow(new InMemorySettingsStore(), new TestAutostartService(),
             new TestCertificateAuthorityService(), static () => { });
         var localize = typeof(MainWindow).GetMethod("ApplyLocalization", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -1345,8 +1366,13 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void AuditCorrections_ComparisonKeepsActualAndReportedCountersSeparate()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(AuditCorrections_ComparisonKeepsActualAndReportedCountersSeparateCore);
+    }
+
+    private static void AuditCorrections_ComparisonKeepsActualAndReportedCountersSeparateCore()
+    {
         if (!OperatingSystem.IsWindows()) return;
-        EnsureAvaloniaSetup();
         var window = new MainWindow(new InMemorySettingsStore(), new TestAutostartService(),
             new TestCertificateAuthorityService(), static () => { });
         var snapshot = new TorrentSnapshot("hash", "https://example.test", 1024, 2048, 4096,
@@ -1365,8 +1391,13 @@ public sealed class MainWindowSurfaceTests
     [Fact]
     public void AuditCorrections_GuidesKeepOriginalFloatingLayout()
     {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(AuditCorrections_GuidesKeepOriginalFloatingLayoutCore);
+    }
+
+    private static void AuditCorrections_GuidesKeepOriginalFloatingLayoutCore()
+    {
         if (!OperatingSystem.IsWindows()) return;
-        EnsureAvaloniaSetup();
         var window = new MainWindow(new InMemorySettingsStore(), new TestAutostartService(),
             new TestCertificateAuthorityService(), static () => { });
         var body = (Grid)((Grid)window.Content!).Children[1];
@@ -1385,22 +1416,6 @@ public sealed class MainWindowSurfaceTests
     private static bool ContainsText(Control root, string text) =>
         Descendants(root).OfType<TextBlock>().Any(block => Equals(block.Text, text)) ||
         Descendants(root).OfType<CheckBox>().Any(checkBox => Equals(checkBox.Content, text));
-
-    private static readonly object AvaloniaSetupGate = new();
-    private static bool _avaloniaSetup;
-
-    private static void EnsureAvaloniaSetup()
-    {
-        lock (AvaloniaSetupGate)
-        {
-            if (_avaloniaSetup)
-                return;
-            AppBuilder.Configure<App>()
-                .UsePlatformDetect()
-                .SetupWithoutStarting();
-            _avaloniaSetup = true;
-        }
-    }
 
     private static IEnumerable<Control> Descendants(Control root)
     {
