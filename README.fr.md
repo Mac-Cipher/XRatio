@@ -36,7 +36,7 @@ Sous Linux x64, téléchargez l’archive `linux-x64.tar.gz` et suivez [LINUX.md
 3. Vérifiez que l’en-tête indique le proxy local sur `127.0.0.1:3773`.
 4. Laissez les simulations arrêtées, sauf si vous souhaitez lancer volontairement une session torrent contrôlée séparée.
 
-Sous Windows, XRatio vérifie la release officielle au démarrage. Lorsqu’une version packagée plus récente est disponible, il télécharge `XRatio.exe` et son SHA-256 publié, vérifie les deux, ferme XRatio, remplace l’exécutable actif, supprime l’ancien et relance la nouvelle version. Les réglages de `%APPDATA%\XRatio` sont conservés. Une exécution de développement ne se remplace pas automatiquement ; la page de release reste accessible.
+Sous Windows, XRatio vérifie la release officielle au démarrage, puis toutes les 6 heures. Lorsqu’une version packagée plus récente est disponible, il télécharge `XRatio.exe` et son SHA-256 publié, vérifie les deux, ferme XRatio, remplace l’exécutable actif, supprime l’ancien et relance la nouvelle version. Les réglages de `%APPDATA%\XRatio` sont conservés. Une exécution de développement ne se remplace pas automatiquement ; la page de release reste accessible.
 
 ### Configurer qBittorrent
 

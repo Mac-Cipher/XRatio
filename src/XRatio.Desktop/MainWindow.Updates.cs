@@ -12,15 +12,48 @@ namespace XRatio.Desktop;
 
 public sealed partial class MainWindow
 {
-    private async Task CheckForUpdatesAsync(bool startup)
+    // XRatio can stay in the notification area for weeks. The timer runs often
+    // enough to recover soon from a failed check, such as no network at sign-in.
+    private static readonly TimeSpan UpdateRetryInterval = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(6);
+
+    private void StartUpdateChecks()
+    {
+        if (_settings.CheckUpdatesOnStartup)
+            _ = CheckForUpdatesAsync();
+        _updateTimer.Tick += (_, _) => CheckForUpdatesInBackground();
+        _updateTimer.Start();
+    }
+
+    private void CheckForUpdatesInBackground()
+    {
+        if (ShouldCheckInBackground(
+                _settings.CheckUpdatesOnStartup,
+                IsUpdateAvailable,
+                _lastUpdateCheck,
+                DateTimeOffset.UtcNow))
+            _ = CheckForUpdatesAsync(offerInstallation: false);
+    }
+
+    internal static bool ShouldCheckInBackground(
+        bool enabled,
+        bool updateKnown,
+        DateTimeOffset? lastSuccessfulCheck,
+        DateTimeOffset now) =>
+        enabled && !updateKnown &&
+        (lastSuccessfulCheck is not { } last || now - last >= UpdateCheckInterval);
+
+    /// <param name="offerInstallation">
+    /// False while the user works: the badge appears, without opening a dialog.
+    /// </param>
+    private async Task CheckForUpdatesAsync(bool offerInstallation = true)
     {
         if (!await _updateCheckGate.WaitAsync(0))
             return;
 
         try
         {
-            if (startup || !_exiting)
-                _updateStatus.Text = L("Checking for updates…");
+            _updateStatus.Text = L("Checking for updates…");
             _updateStatus.Foreground = XRatioPalette.Muted;
             _checkUpdates.IsEnabled = false;
             _downloadUpdate.IsVisible = false;
@@ -42,6 +75,7 @@ public sealed partial class MainWindow
                 return;
             }
 
+            _lastUpdateCheck = DateTimeOffset.UtcNow;
             if (result.IsUpdateAvailable && result.LatestVersion is not null)
             {
                 _latestUpdate = result;
@@ -67,7 +101,8 @@ public sealed partial class MainWindow
                     ToolTip.SetTip(_updateStatus, _latestReleaseUri.ToString());
 
                 var executablePath = UpdateInstaller.GetCurrentExecutablePath();
-                if (result.ExecutableDownloadUri is not null &&
+                if (offerInstallation &&
+                    result.ExecutableDownloadUri is not null &&
                     result.ExecutableChecksumUri is not null &&
                     UpdateInstaller.CanAutoUpdate(executablePath) &&
                     IsVisible)

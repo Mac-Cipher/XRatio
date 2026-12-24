@@ -4,7 +4,7 @@ namespace XRatio.Desktop;
 
 internal static class AppVersion
 {
-    public const string Fallback = "1.0.4";
+    public const string Fallback = "1.0.5";
 
     public static string Current =>
         typeof(AppVersion).Assembly

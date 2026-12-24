@@ -251,7 +251,7 @@ internal static class UiText
             ["Update"] = "Mise à jour",
             ["Download the new version"] = "Télécharger la nouvelle version",
             ["Check for updates at startup"] = "Rechercher les mises à jour au démarrage",
-            ["Checks GitHub automatically when XRatio starts."] = "Vérifie automatiquement GitHub au démarrage de XRatio.",
+            ["Checks GitHub when XRatio starts, then every 6 hours."] = "Vérifie GitHub au démarrage de XRatio, puis toutes les 6 heures.",
             ["Not checked yet"] = "Pas encore vérifié",
             ["Checking for updates…"] = "Recherche de mises à jour…",
             ["You are up to date"] = "Vous utilisez la dernière version",

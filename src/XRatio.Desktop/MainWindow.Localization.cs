@@ -159,7 +159,7 @@ public sealed partial class MainWindow
         ToolTip.SetTip(_updateIndicator, L("Download the new version"));
         ToolTip.SetTip(_bugReportButton, L("Report a bug on GitHub"));
         AutomationProperties.SetName(_bugReportButton, L("Report a bug"));
-        SetTooltip(_checkUpdatesOnStartup, "Checks GitHub automatically when XRatio starts.");
+        SetTooltip(_checkUpdatesOnStartup, "Checks GitHub when XRatio starts, then every 6 hours.");
     }
 
     private void SetTooltip(Control control, string message)

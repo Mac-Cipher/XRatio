@@ -88,7 +88,7 @@ public sealed partial class MainWindow
 
         StyleButton(_checkUpdates, ButtonTone.Secondary, minWidth: 190);
         _checkUpdates.Content = "Check for updates";
-        _checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync(startup: false);
+        _checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync();
         StyleButton(_downloadUpdate, ButtonTone.Primary, minWidth: 170);
         _downloadUpdate.Content = "Download update";
         _downloadUpdate.IsVisible = false;

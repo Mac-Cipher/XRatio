@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using XRatio.Core.Announcements;
 using XRatio.Core.Configuration;
@@ -229,6 +230,8 @@ public sealed partial class MainWindow : Window
     private readonly ConcurrentQueue<ProxyEvent> _pendingProxyActivities = new();
     private readonly object _simulationRefreshGate = new();
     private readonly SemaphoreSlim _updateCheckGate = new(1, 1);
+    private readonly DispatcherTimer _updateTimer = new() { Interval = UpdateRetryInterval };
+    private DateTimeOffset? _lastUpdateCheck;
     private TorrentMetadata? _pendingTorrent;
     private XRatioSettings _settings = new();
     private string _language = UiText.English;

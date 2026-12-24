@@ -64,7 +64,18 @@ public sealed partial class MainWindow
                                        await _autostart.IsEnabledAsync();
             }
             await RefreshCertificateStatusAsync();
-            await StartProxyAsync();
+            var proxyStarted = true;
+            try
+            {
+                await StartProxyAsync();
+            }
+            catch (Exception exception)
+            {
+                // A busy port only stops interception. Simulation, the guide and
+                // update checks must still start.
+                proxyStarted = false;
+                ShowStartupFailure(exception);
+            }
             // Process and PATH lookups can be slow (network paths), so they
             // must not hold the first interactive frame.
             _detectedTorrentClient = await Task.Run(TorrentClientDetector.Find);
@@ -75,8 +86,10 @@ public sealed partial class MainWindow
             // the clean baseline once the first runtime state is ready.
             MarkSettingsSaved();
             ShowOnboarding();
-            if (_settings.CheckUpdatesOnStartup)
-                _ = CheckForUpdatesAsync(startup: true);
+            StartUpdateChecks();
+            // Keep the window open when it has a startup error to show.
+            if (!proxyStarted)
+                return;
             _startupCompleted = true;
             HideAfterStartup();
         }
@@ -173,6 +186,7 @@ public sealed partial class MainWindow
             return;
         _exitStarted = true;
         _exiting = true;
+        _updateTimer.Stop();
         try
         {
             _simulationFormSaveCancellation?.Cancel();

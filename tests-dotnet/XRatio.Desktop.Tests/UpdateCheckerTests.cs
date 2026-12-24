@@ -8,8 +8,8 @@ public sealed class UpdateCheckerTests
     [Fact]
     public void VersionMetadata_UsesTheProductVersion()
     {
-        Assert.Equal("1.0.4", AppVersion.Current);
-        Assert.Equal("v1.0.4", AppVersion.Display);
+        Assert.Equal("1.0.5", AppVersion.Current);
+        Assert.Equal("v1.0.5", AppVersion.Display);
     }
 
     [Fact]

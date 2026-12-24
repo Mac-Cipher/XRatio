@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -5,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using XRatio.Core.Announcements;
 using XRatio.Core.Configuration;
 using XRatio.Core.Platform;
@@ -275,6 +279,73 @@ public sealed class DesktopReliabilityTests
         Assert.Null(AuthenticodeSignature.GetTrustedPublisher(typeof(MainWindow).Assembly.Location));
     }
 
+    [Fact]
+    public void BusyPort_StillChecksForUpdatesAndFinishesStarting()
+    {
+        if (OperatingSystem.IsWindows())
+            AvaloniaTestThread.Run(BusyPort_StillChecksForUpdatesAndFinishesStartingCore);
+    }
+
+    private static void BusyPort_StillChecksForUpdatesAndFinishesStartingCore()
+    {
+        using var directory = new TemporaryDirectory();
+        var other = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };
+        other.Start();
+        var profile = Environment.GetEnvironmentVariable("XRATIO_PROFILE_DIR");
+        var context = SynchronizationContext.Current;
+        try
+        {
+            Environment.SetEnvironmentVariable("XRATIO_PROFILE_DIR", directory.FullPath);
+            // The synthetic update has no download, so nothing can be installed.
+            Environment.SetEnvironmentVariable(UpdateChecker.TestUpdateVersionEnvironmentVariable, "99.0.0");
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
+            var window = CreateWindow(
+                new TrackingStore
+                {
+                    Settings = new XRatioSettings { ListenPort = ((IPEndPoint)other.LocalEndpoint).Port }
+                },
+                static () => { });
+
+            typeof(MainWindow).GetMethod(
+                "OnOpened",
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                [typeof(object), typeof(EventArgs)])!.Invoke(window, [null, EventArgs.Empty]);
+            var waited = Stopwatch.StartNew();
+            while (!window.IsUpdateAvailable && waited.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(10);
+            }
+
+            Assert.True(((Border)Field("_startupFailureBanner").GetValue(window)!).IsVisible);
+            Assert.True((bool)Field("_torrentClientDetectionComplete").GetValue(window)!);
+            Assert.True(window.IsUpdateAvailable);
+            Assert.True(((Button)Field("_updateIndicator").GetValue(window)!).IsVisible);
+            ((DispatcherTimer)Field("_updateTimer").GetValue(window)!).Stop();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            Environment.SetEnvironmentVariable(UpdateChecker.TestUpdateVersionEnvironmentVariable, null);
+            Environment.SetEnvironmentVariable("XRATIO_PROFILE_DIR", profile);
+            other.Stop();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, null, true)] // The check at startup failed: try again.
+    [InlineData(true, false, 1, false)]
+    [InlineData(true, false, 6, true)]
+    [InlineData(true, true, 6, false)] // The badge is already there.
+    [InlineData(false, false, null, false)]
+    public void BackgroundUpdateCheck_RunsOnlyWhenItIsDue(
+        bool enabled, bool updateKnown, int? hoursSinceLastCheck, bool due)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var last = hoursSinceLastCheck is { } hours ? now.AddHours(-hours) : (DateTimeOffset?)null;
+        Assert.Equal(due, MainWindow.ShouldCheckInBackground(enabled, updateKnown, last, now));
+    }
+
     private static Guid AddSimulation(MainWindow window, string name)
     {
         var tracker = new Uri("https://tracker.test/announce");
@@ -302,10 +373,11 @@ public sealed class DesktopReliabilityTests
     {
         public int Saves { get; private set; }
         public bool Fail { get; init; }
+        public XRatioSettings Settings { get; init; } = new();
         public SettingsLoadSource LastLoadSource => SettingsLoadSource.Defaults;
 
         public Task<XRatioSettings> LoadAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new XRatioSettings());
+            Task.FromResult(Settings);
 
         public Task SaveAsync(XRatioSettings settings, CancellationToken cancellationToken = default)
         {

@@ -79,7 +79,7 @@ Example qBittorrent configuration:
 
 End users should use the packaged Windows build from [Releases](https://github.com/Mac-Cipher/XRatio/releases). The self-contained package does not require a separate .NET installation.
 
-On Windows, XRatio checks the official release at startup. When a newer packaged build is available, it downloads `XRatio.exe` and its published SHA-256, verifies both, closes XRatio, replaces the running executable, removes the previous executable, and starts the new version. Settings in `%APPDATA%\XRatio` are kept. If the current process is a development launch, the automatic replacement is disabled and the release page remains available.
+On Windows, XRatio checks the official release at startup, then every 6 hours. When a newer packaged build is available, it downloads `XRatio.exe` and its published SHA-256, verifies both, closes XRatio, replaces the running executable, removes the previous executable, and starts the new version. Settings in `%APPDATA%\XRatio` are kept. If the current process is a development launch, the automatic replacement is disabled and the release page remains available.
 
 When running from source, the desktop app starts with:
 
