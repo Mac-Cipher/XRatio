@@ -1,118 +1,70 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="XRatio brings local tracker interception and independent torrent simulation to one native Windows app.">
-  <meta property="og:title" content="XRatio — Your torrents. Your control.">
-  <meta property="og:description" content="Local tracker interception and independent simulation. Free and open source, for Windows.">
-  <meta property="og:type" content="website">
-  <meta property="og:image" content="https://xratio.vercel.app/screenshots/overview-light.png">
-  <link rel="canonical" href="https://xratio.vercel.app/">
-  <link rel="icon" href="assets/xratio-icon.png">
-  <link rel="stylesheet" href="styles.css?v=20260927-better2">
-  <link rel="stylesheet" href="extended.css?v=20260927-better2">
-  <script src="locales.js?v=20260906-motion" defer></script><script src="script.js?v=20260927-better2" defer></script>
-  <script src="demo-model.js?v=20260906-motion" defer></script>
-  <script src="demo.js?v=20260906-motion" defer></script><script src="motion.js?v=20260906-motion" defer></script>
-  <title>XRatio — Your torrents. Your control.</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XRatio: your ratio, under control</title>
+<meta name="description" content="XRatio rewrites the numbers your torrent client announces to the tracker, locally, without touching your files. Free and open source, for Windows and Linux.">
+<meta name="theme-color" content="#08090a"><meta name="color-scheme" content="dark">
+<meta property="og:title" content="XRatio: your ratio, under control">
+<meta property="og:description" content="Local tracker interception and torrent simulation. Free and open source, for Windows and Linux.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://xratio.vercel.app/"><meta property="og:image" content="https://xratio.vercel.app/site/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://xratio.vercel.app/"><link rel="icon" href="assets/xratio-icon.png">
+<link rel="preload" href="site/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/app.css"><link rel="stylesheet" href="site/site.css"><script src="site/lang.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main" data-en="Skip to content" data-fr="Aller au contenu">Skip to content</a>
-  <header class="header">
-    <nav class="navigation" aria-label="Main navigation">
-      <a class="brand" href="index.html" aria-label="XRatio"><img src="assets/xratio-icon.png" width="28" height="28" alt="">XRatio</a>
-      <div class="nav-links" id="site-links">
-        <a class="nav-link" href="#features" data-en="Overview" data-fr="Présentation">Overview</a>
-        <a class="nav-link" href="#demo" data-en="Try it" data-fr="Essayer">Try it</a>
-        <a class="nav-link documentation-nav" href="documentation.html" data-en="Documentation" data-fr="Documentation">Documentation</a>
-      </div>
-      <div class="nav-actions">
-        <label class="languages">
-          <img class="language-flag" src="assets/flags/en.svg" width="21" height="14" alt="" aria-hidden="true">
-          <select id="language-select" aria-label="Choose language">
-            <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="de">Deutsch</option>
-          </select>
-          <svg class="select-chevron" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
-        </label>
-        <a class="button nav-download" href="https://github.com/Mac-Cipher/XRatio/releases/latest/download/XRatio.exe"><span data-en="Download" data-fr="Télécharger">Download</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v9m-3-3 3 3 3-3M3 12v2h10v-2"/></svg></a>
-        <button class="nav-toggle" aria-expanded="false" aria-controls="site-links" aria-label="Menu"><span></span><span></span></button>
-      </div>
-    </nav>
-  </header>
-  <main id="main" tabindex="-1">
-    <section class="hero" id="overview">
-      <p class="product-name" data-en="XRatio for Windows" data-fr="XRatio pour Windows">XRatio for Windows</p>
-      <h1><span data-en="Your torrents." data-fr="Vos torrents.">Your torrents.</span><span data-en="Your control." data-fr="Votre contrôle.">Your control.</span></h1>
-      <p class="hero-description" data-en="Tracker interception. Torrent simulation. One native Windows app." data-fr="Interception et simulation de torrents. Une seule application Windows.">Tracker interception. Torrent simulation. One native Windows app.</p>
+<a class="skip" href="#main" data-t>Skip to content</a>
+<header class="bar"><a class="brand" href="#main"><img src="assets/xratio-icon.png" width="26" height="26" alt="">XRatio</a>
+<nav aria-label="Main navigation" data-t-aria><a href="#engines" data-t>Engines</a><a href="#projection" data-t>Calculator</a><a href="#install" data-t>Install</a><a href="documentation.html" data-t>Documentation</a><a href="https://github.com/Mac-Cipher/XRatio">GitHub</a></nav>
+<select class="lang" aria-label="Language" data-t-aria><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="de">Deutsch</option></select>
+<a class="btn sm" href="#download" data-t>Download</a>
+<details class="menu"><summary aria-label="Menu"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h14M3 13h14"/></svg></summary><div><a href="#engines" data-t>Engines</a><a href="#projection" data-t>Calculator</a><a href="#install" data-t>Install</a><a href="documentation.html" data-t>Documentation</a><a href="https://github.com/Mac-Cipher/XRatio">GitHub</a></div></details></header>
+<main id="main" tabindex="-1">
+<section class="film" id="engines"><div class="stage">
+  <canvas class="light" aria-hidden="true"></canvas>
+  <div class="intro"><h1 data-t>Your ratio,<br>under control.</h1><p data-t>XRatio rewrites the numbers your torrent client announces to the tracker. Locally, without touching your files.</p>
+    <div class="cta"><a class="btn" data-dl="windows" href="https://github.com/Mac-Cipher/XRatio/releases/latest/download/XRatio.exe" data-t>Download for Windows</a><a class="ghost" data-dl="linux" href="https://github.com/Mac-Cipher/XRatio/releases/latest" data-t>Download for Linux</a></div></div>
+  <div class="world"><div class="win"></div></div>
+  <div class="scrim"></div>
+  <div class="cap c1"><h2 data-t>Two engines.<br>Never mixed.</h2><p data-t><b>Interception</b> works with your usual client, through a local proxy.</p><p data-t><b>Simulation</b> opens a .torrent and sends its own announces, without transferring any file.</p></div>
+  <div class="cap c2"><h2 data-t>The file stays the same.<br>The number doesn’t.</h2></div>
+</div></section>
 
-      <div class="hero-actions"><a class="button" href="https://github.com/Mac-Cipher/XRatio/releases/latest/download/XRatio.exe" data-en="Download for Windows" data-fr="Télécharger pour Windows">Download for Windows</a><a class="learn-link" href="#features"><span data-en="Explore XRatio" data-fr="Découvrir XRatio">Explore XRatio</span><span aria-hidden="true">›</span></a></div>
-      <p class="hero-note" data-en="Free and open source." data-fr="Gratuit et open source.">Free and open source.</p>
-      <div class="product-stage">
-        <button type="button" class="product-window" data-open-preview aria-label="Enlarge application screenshot"><img id="screenshot" src="screenshots/overview-light.png" width="1279" height="830" alt="XRatio application in the light theme" fetchpriority="high"></button>
-      </div>
-      <div class="appearance"><div class="theme-switch" role="group" aria-label="Preview theme"><button data-theme="light" aria-pressed="true"><span class="swatch light" aria-hidden="true"></span><span data-en="Light" data-fr="Clair">Light</span></button><button data-theme="dim" aria-pressed="false"><span class="swatch dim" aria-hidden="true"></span><span data-en="Dim" data-fr="Tamisé">Dim</span></button></div><p data-en="The real app. Click to take a closer look." data-fr="La vraie application. Cliquez pour la voir de plus près.">The real app. Click to take a closer look.</p></div>
-    </section>
-    <section class="features" id="features">
-      <div class="content-width">
-        <div class="feature-heading"><p class="eyebrow" data-en="Meet XRatio." data-fr="Voici XRatio.">Meet XRatio.</p><h2><span data-en="Two ways to work." data-fr="Deux façons de faire.">Two ways to work.</span><span class="subtle" data-en="One place to be." data-fr="Une seule application.">One place to be.</span></h2></div>
-        <div class="feature-pair">
-          <article><svg class="feature-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 14h34M31 5l9 9-9 9M42 34H8m9-9-9 9 9 9"/></svg><h3 data-en="Control (interception)." data-fr="Contrôle (interception).">Control (interception).</h3><p><strong data-en="Your client transfers the files. XRatio changes the reported numbers." data-fr="Votre client transfère les fichiers. XRatio change les chiffres déclarés.">Your client transfers the files. XRatio changes the reported numbers.</strong> <span data-en="Use this mode with qBittorrent or another torrent client. XRatio changes the upload and download amounts your client sends to the tracker — the site that keeps your ratio. Your actual file transfers stay with your client." data-fr="Utilisez ce mode avec qBittorrent ou un autre client torrent. XRatio modifie les quantités envoyées et téléchargées que votre client déclare au tracker, le site qui calcule votre ratio. Votre client continue à gérer les vrais transferts de fichiers.">Use this mode with qBittorrent or another torrent client. XRatio changes the upload and download amounts your client sends to the tracker — the site that keeps your ratio. Your actual file transfers stay with your client.</span></p></article>
-          <article><svg class="feature-icon" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="10"/><path d="m20 15 13 9-13 9Z"/></svg><h3>Simulation.</h3><p><strong data-en="Send numbers to the tracker. Without transferring files." data-fr="Envoyez des chiffres au tracker. Sans transférer de fichiers.">Send numbers to the tracker. Without transferring files.</strong> <span data-en="Open a .torrent file and choose the upload and download speeds to simulate. XRatio then tells the tracker that data is being transferred, without downloading or sharing the files. This mode works without a separate torrent client." data-fr="Ouvrez un fichier .torrent et choisissez les débits d’envoi et de téléchargement à simuler. XRatio indique alors au tracker que des données sont transférées, sans télécharger ni partager les fichiers. Ce mode fonctionne sans autre client torrent.">Open a .torrent file and choose the upload and download speeds to simulate. XRatio then tells the tracker that data is being transferred, without downloading or sharing the files. This mode works without a separate torrent client.</span></p></article>
-        </div>
-        <div class="desktop-note"><p><strong data-en="At home on your desktop." data-fr="À sa place sur votre bureau.">At home on your desktop.</strong> <span data-en="Four themes. Live activity. Tray controls. All the essentials, right where you need them." data-fr="Quatre thèmes. Un journal d’activité. Des commandes dans la barre des tâches. L’essentiel, à portée de main.">Four themes. Live activity. Tray controls. All the essentials, right where you need them.</span></p><a class="learn-link" data-doc href="documentation.html"><span data-en="See the documentation" data-fr="Consulter la documentation">See the documentation</span><span aria-hidden="true">›</span></a></div>
-      </div>
-    </section>
-    <section class="demo-section" id="demo">
-      <div class="wide-content">
-        <div class="section-intro reveal"><p class="eyebrow" data-en="Take the controls." data-fr="Prenez les commandes.">Take the controls.</p><h2><span data-en="See the numbers." data-fr="Voyez les chiffres.">See the numbers.</span><br><span class="subtle" data-en="Watch the ratio rise." data-fr="Et le ratio monter.">Watch the ratio rise.</span></h2><p class="section-description" data-en="Start the demo, adjust the upload speed, and follow each announce from XRatio to an example tracker account." data-fr="Lancez la démo, ajustez le débit d’envoi et suivez chaque annonce de XRatio jusqu’à un compte de tracker d’exemple.">Start the demo, adjust the upload speed, and follow each announce from XRatio to an example tracker account.</p></div>
-        <p class="demo-disclosure" data-en="Interactive illustration · accelerated time · no connection to any tracker" data-fr="Illustration interactive · temps accéléré · aucune connexion à un tracker">Interactive illustration · accelerated time · no connection to any tracker</p>
-        <div class="demo-layout" data-demo>
-          <div class="demo-app">
-            <div class="demo-titlebar"><span><img src="assets/xratio-icon.png" width="23" height="23" alt="">XRatio</span><span class="demo-tag" data-en="Demo" data-fr="Démo">Demo</span></div>
-            <div class="demo-app-body"><div class="demo-view-heading"><h3>Simulation</h3><span class="session-state" id="demo-state">Ready</span></div>
-              <div class="demo-torrent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h6"/></svg><div><strong>example-linux.iso.torrent</strong><span data-en="Example session · 10 GB downloaded" data-fr="Session d’exemple · 10 Go téléchargés">Example session · 10 GB downloaded</span></div></div>
-              <label class="speed-label" for="demo-speed"><span data-en="Simulated upload speed" data-fr="Débit d’envoi simulé">Simulated upload speed</span><output id="demo-speed-value" for="demo-speed">10 MB/s</output></label>
-              <input type="range" id="demo-speed" min="1" max="50" step="1" value="10">
-              <div class="speed-scale"><span>1 <span data-en="MB/s" data-fr="Mo/s">MB/s</span></span><span>50 <span data-en="MB/s" data-fr="Mo/s">MB/s</span></span></div>
-              <div class="demo-counters"><div><span data-en="Session upload" data-fr="Envoi de la session">Session upload</span><strong id="demo-upload">0.00 GB</strong></div><div><span data-en="Next announce" data-fr="Prochaine annonce">Next announce</span><strong id="demo-countdown">2.5 s</strong></div></div>
-              <div class="demo-controls"><button class="button" id="demo-toggle" type="button">Start demo</button><button class="demo-reset" id="demo-reset" type="button" data-en="Reset" data-fr="Réinitialiser">Reset</button><button class="demo-announce" id="demo-announce" type="button" disabled data-en="Announce now" data-fr="Annoncer maintenant">Announce now</button></div>
-              <p class="demo-event" id="demo-event" role="status">Ready to send the first example announce.</p>
-            </div>
-          </div>
-          <div class="announce-bridge" aria-hidden="true"><span>→</span><i></i></div>
-          <div class="tracker-card">
-            <div class="tracker-header"><strong><span class="tracker-mark" aria-hidden="true">a</span>aster<span class="tracker-word">tracker</span></strong><span data-en="Fictional site" data-fr="Site fictif">Fictional site</span></div>
-            <div class="tracker-account"><span class="avatar" aria-hidden="true">D</span><span data-en="Demo account" data-fr="Compte démo">Demo account</span><span class="tracker-badge" id="tracker-badge">Ratio below 1</span></div>
-            <div class="tracker-ratio-label" data-en="Your ratio" data-fr="Votre ratio">Your ratio</div><div class="tracker-ratio" id="tracker-ratio">0.40</div>
-            <div class="ratio-history"><svg viewBox="0 0 320 100" role="img" aria-label="Example ratio history" id="ratio-chart"><path class="chart-grid" d="M0 20h320M0 55h320M0 90h320"/><polyline id="ratio-line" points="0,90 320,90"/></svg><span><span>0.40</span><span data-en="Goal 3.00" data-fr="Objectif 3,00">Goal 3.00</span></span></div>
-            <div class="tracker-totals"><div><span data-en="Uploaded" data-fr="Envoyé">Uploaded</span><strong id="tracker-upload">4.00 GB</strong></div><div><span data-en="Downloaded" data-fr="Téléchargé">Downloaded</span><strong id="tracker-download">10.00 GB</strong></div></div>
-            <div class="tracker-footer"><span data-en="Updates at each announce" data-fr="Mis à jour à chaque annonce">Updates at each announce</span><span id="tracker-announces">0 announces</span></div>
-          </div>
-        </div>
-        <p class="demo-explanation"><strong data-en="Ratio = uploaded ÷ downloaded." data-fr="Ratio = envoyé ÷ téléchargé.">Ratio = uploaded ÷ downloaded.</strong> <span data-en="This example starts at 4 GB / 10 GB. One second represents one minute; the example tracker refreshes every 2.5 seconds. Actual update timing and accepted statistics depend on the tracker." data-fr="Cet exemple démarre à 4 Go / 10 Go. Une seconde représente une minute ; le tracker d’exemple se met à jour toutes les 2,5 secondes. Les délais et statistiques acceptées dépendent du tracker réel.">This example starts at 4 GB / 10 GB. One second represents one minute; the example tracker refreshes every 2.5 seconds. Actual update timing and accepted statistics depend on the tracker.</span></p>
-        <noscript><p class="demo-explanation">Enable JavaScript to use this local demo. / Activez JavaScript pour utiliser cette démo locale.</p></noscript>
-      </div>
-    </section>
-    <section class="announce-story">
-      <div class="content-width"><div class="section-intro reveal"><p class="eyebrow" data-en="A closer look." data-fr="Un peu plus près.">A closer look.</p><h2 data-en="Small messages. Visible changes." data-fr="De petits messages. Des changements visibles.">Small messages. Visible changes.</h2><p class="section-description" data-en="Your tracker receives counters through announces. XRatio gives you a view of those messages, separately from the transfer of your files." data-fr="Votre tracker reçoit des compteurs par des annonces. XRatio permet d’observer ces messages, séparément du transfert de vos fichiers.">Your tracker receives counters through announces. XRatio gives you a view of those messages, separately from the transfer of your files.</p></div>
-        <p class="flow-example" data-en="Example: 4 GB actually uploaded, 12 GB reported." data-fr="Exemple : 4 Go réellement envoyés, 12 Go déclarés.">Example: 4 GB actually uploaded, 12 GB reported.</p><div class="message-flow reveal"><div><span class="flow-symbol" aria-hidden="true">↔</span><strong data-en="Your client" data-fr="Votre client">Your client</strong><small data-en="Transfers the files" data-fr="Transfère les fichiers">Transfers the files</small><output aria-live="off" class="flow-number">4 GB</output></div><span class="flow-connection" aria-hidden="true"></span><div><img src="assets/xratio-icon.png" alt="" width="54" height="54" loading="lazy"><strong>XRatio</strong><small data-en="Adjusts the announce" data-fr="Ajuste l’annonce">Adjusts the announce</small><output aria-live="off" class="flow-number" data-flow-adjusted>12 GB</output></div><span class="flow-connection" aria-hidden="true"></span><div><span class="flow-symbol" aria-hidden="true">↑</span><strong data-en="The tracker" data-fr="Le tracker">The tracker</strong><small data-en="Receives reported counters" data-fr="Reçoit les compteurs rapportés">Receives reported counters</small><output aria-live="off" class="flow-number" data-flow-received>12 GB</output></div></div>
-        <p class="story-caption" data-en="Both modes change reported statistics, not the amount of data actually shared. The tracker decides whether to accept these numbers and update your ratio." data-fr="Dans les deux modes, les chiffres déclarés peuvent être différents des données réellement partagées. Le tracker décide s’il accepte ces chiffres et met à jour votre ratio.">Both modes change reported statistics, not the amount of data actually shared. The tracker decides whether to accept these numbers and update your ratio.</p>
-      </div>
-    </section>
-    <section class="personal-section" id="appearance"><div class="wide-content personal-layout"><div class="reveal"><p class="eyebrow" data-en="Your desktop. Your way." data-fr="Votre bureau. À votre façon.">Your desktop. Your way.</p><h2 data-en="A place for every session." data-fr="Une place pour chaque session.">A place for every session.</h2><p class="section-description" data-en="Check the proxy at a glance. Follow events in Activity. Choose a theme and keep the app close in the system tray." data-fr="Vérifiez le proxy en un regard. Suivez les événements dans Activité. Choisissez un thème et gardez l’application à portée de main dans la zone de notification.">Check the proxy at a glance. Follow events in Activity. Choose a theme and keep the app close in the system tray.</p><a class="learn-link" href="documentation.html#interface"><span data-en="Explore the interface" data-fr="Explorer l’interface">Explore the interface</span><span aria-hidden="true">›</span></a></div><div class="gallery-scroll"><div class="gallery-sticky"><div class="detail-screenshot"><img src="screenshots/overview-dim-theme.png" alt="XRatio dim theme overview" data-en-alt="XRatio dim theme overview" data-fr-alt="Vue d’ensemble de XRatio en thème tamisé" width="1296" height="839" loading="lazy"><img class="gallery-light" src="screenshots/overview-light.png" alt="" aria-hidden="true" width="1279" height="830" loading="lazy"></div><div class="gallery-timeline" aria-hidden="true"><span data-en="Light" data-fr="Clair">Light</span><div><i></i></div><span data-en="Dim" data-fr="Tamisé">Dim</span></div></div></div></div></section>
-    <section class="getting-started"><div class="content-width"><div class="section-intro reveal"><p class="eyebrow" data-en="From here to your desktop." data-fr="D’ici à votre bureau.">From here to your desktop.</p><h2 data-en="A guided first step." data-fr="Un premier pas guidé.">A guided first step.</h2></div><ol class="onboarding-steps"><li class="reveal"><span>1</span><h3 data-en="Open XRatio." data-fr="Ouvrez XRatio.">Open XRatio.</h3><p data-en="Get the self-contained Windows executable. No separate runtime to install." data-fr="Récupérez l’exécutable Windows autonome. Aucun environnement séparé à installer.">Get the self-contained Windows executable. No separate runtime to install.</p></li><li class="reveal"><span>2</span><h3 data-en="Choose your mode." data-fr="Choisissez votre mode.">Choose your mode.</h3><p data-en="Connect your client to the proxy, or load a .torrent for an independent simulation." data-fr="Connectez votre client au proxy, ou chargez un .torrent pour une simulation indépendante.">Connect your client to the proxy, or load a .torrent for an independent simulation.</p></li><li class="reveal"><span>3</span><h3 data-en="Follow the activity." data-fr="Suivez l’activité.">Follow the activity.</h3><p data-en="Use the guide to check your setup, then inspect the first announce and its counters." data-fr="Vérifiez la configuration avec le guide, puis consultez la première annonce et ses compteurs.">Use the guide to check your setup, then inspect the first announce and its counters.</p></li></ol><a class="learn-link" href="documentation.html"><span data-en="Read the complete guide" data-fr="Lire le guide complet">Read the complete guide</span><span aria-hidden="true">›</span></a></div></section>
-    <section class="get-app" id="download">
-      <img class="app-icon" src="assets/xratio-icon.png" alt="" width="84" height="84" loading="lazy">
-      <h2 data-en="Make it yours." data-fr="À vous de jouer.">Make it yours.</h2>
-      <p data-en="Download. Open. You’re ready." data-fr="Téléchargez. Ouvrez. C’est prêt.">Download. Open. You’re ready.</p>
-      <a class="button" href="https://github.com/Mac-Cipher/XRatio/releases/latest/download/XRatio.exe" data-en="Get XRatio for Windows" data-fr="Télécharger XRatio pour Windows">Get XRatio for Windows</a>
-      <span class="requirements" data-en="Windows x64. No separate .NET installation." data-fr="Windows x64. Aucune installation de .NET nécessaire.">Windows x64. No separate .NET installation.</span>
-      <a class="release-link" href="https://github.com/Mac-Cipher/XRatio/releases/latest" data-en="Release notes and checksums ↗" data-fr="Notes de version et empreintes ↗">Release notes and checksums ↗</a>
-    </section>
-  </main>
-  <footer><div class="footer-inner"><span>XRatio <span class="footer-dot">·</span> GPL-3.0</span><div><a href="https://github.com/Mac-Cipher/XRatio">GitHub</a><a data-doc href="documentation.html" data-en="Documentation" data-fr="Documentation">Documentation</a><a href="https://github.com/Mac-Cipher/XRatio/issues" data-en="Support" data-fr="Assistance">Support</a></div><span data-en="Made by Mac-Cipher." data-fr="Créé par Mac-Cipher.">Made by Mac-Cipher.</span></div></footer>
-  <dialog id="preview-dialog" aria-label="Application screenshot"><button class="close-preview" type="button" data-close-preview aria-label="Close screenshot">×</button><img id="full-screenshot" src="screenshots/overview-light.png" width="1279" height="830" alt="Full XRatio screenshot"></dialog>
-</body>
-</html>
+<section class="wide details" id="details">
+  <h2 data-t>Nothing happens<br>behind your back.</h2>
+  <div class="grid">
+    <article class="t log"><div class="txt"><h3 data-t>Every announce, to the second</h3><p data-t>The log shows what your client said and what the tracker received.</p></div><div class="feed" id="feed" aria-hidden="true"></div></article>
+    <article class="t demo" id="demo"><div class="txt"><h3 data-t>Simulate, watch it climb</h3><p data-t>Local demo in accelerated time. The real tracker accepts the numbers or not.</p></div>
+      <div class="big"><output id="r" aria-label="Ratio">0.40</output><canvas id="chart" aria-hidden="true"></canvas></div>
+      <div class="ctl"><label for="speed"><span data-t>Simulated upload</span><output id="so" for="speed">10 MB/s</output></label><input id="speed" type="range" min="1" max="50" value="10"><button class="btn sm" id="run" type="button" data-t>Start</button></div></article>
+    <article class="t safe"><div class="txt"><h3 data-t>Your passkey stays home</h3><p data-t>It is masked in the interface and in the logs.</p></div><p class="url" id="url" role="img" aria-label="Tracker address with a masked passkey" data-t-aria></p></article>
+    <article class="t themes"><div class="txt"><h3 data-t>Four themes</h3><p data-t>Light, dim, soft dark, dark.</p></div><div class="fan" id="fan" aria-hidden="true"></div></article>
+    <article class="t facts"><dl><div><dt>17</dt><dd data-t>client profiles for simulation</dd></div><div><dt>1</dt><dd data-t>file to open, no .NET to install</dd></div><div><dt>SHA-256</dt><dd data-t>published with every version</dd></div><div><dt>GPL-3.0</dt><dd data-t>open code, readable by anyone</dd></div></dl></article>
+  </div>
+</section>
+
+<section class="wide plan" id="projection">
+  <div class="lead"><h2 data-t>See where your<br>ratio is going.</h2><p data-t>Load a .torrent in Simulation and set an upload speed. This is the ratio you would announce, at constant speed.</p></div>
+  <div class="calc"><form id="f"><label for="dn"><span data-t>Already downloaded</span><output id="odn" for="dn"></output></label><input id="dn" type="range" min="1" max="100" value="10"><label for="up"><span data-t>Already uploaded</span><output id="oup" for="up"></output></label><input id="up" type="range" min="0" max="100" value="4"><label for="sp"><span data-t>Simulated upload</span><output id="osp" for="sp"></output></label><input id="sp" type="range" min="1" max="50" value="10"></form>
+  <div class="plot"><p class="ans" id="ans" aria-live="polite"></p><canvas id="plot" role="img" aria-label="Projected ratio over time" data-t-aria></canvas></div></div>
+  <p class="note" data-t>(uploaded + speed × time) ÷ downloaded, with 1 GB = 1,000 MB. The tracker remains free to accept the statistics or not.</p>
+</section>
+
+<section class="wide setup" id="install">
+  <h2 data-t>Ready in three steps.</h2>
+  <div class="cols"><div>
+    <div class="os" role="group" aria-label="Operating system" data-t-aria><button type="button" data-os="windows" aria-pressed="true">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div>
+    <ol><li data-for="windows"><h3 data-t>Open XRatio.exe</h3><p data-t>A single file. No installer, no .NET to add.</p></li><li data-for="linux" hidden><h3 data-t>Extract, then open XRatio</h3><p data-t>Extract the .tar.gz archive and open the XRatio file as your normal user, without sudo. <a href="documentation.html#linux">Linux guide</a></p></li><li><h3 data-t>Set your client’s proxy</h3><p data-t>In qBittorrent: Tools, Options, Connection, Proxy Server. Keep peer connections out of the proxy.</p></li><li><h3 data-t>Force an announce</h3><p data-t>It appears in Interception, with the actual number and the reported one.</p></li></ol>
+    <a class="more" href="documentation.html" data-t>Read the full guide</a></div>
+  <div class="form"><h3 data-t>Proxy Server</h3><dl><div><dt data-t>Type</dt><dd>HTTP</dd></div><div><dt data-t>Host</dt><dd>127.0.0.1</dd><button type="button" data-copy="127.0.0.1" data-t>Copy</button></div><div><dt data-t>Port</dt><dd>3773</dd><button type="button" data-copy="3773" data-t>Copy</button></div></dl><ul><li class="on" data-t>Perform hostname lookup via proxy</li><li class="on" data-t>Use proxy for BitTorrent purposes</li><li data-t>Use proxy for peer connections</li></ul></div></div>
+</section>
+
+<section class="final" id="download"><canvas class="light" aria-hidden="true"></canvas>
+  <img src="assets/xratio-icon.png" width="112" height="112" alt="">
+  <h2 data-t>Take control.</h2>
+  <div class="cta"><a class="btn" data-dl="windows" href="https://github.com/Mac-Cipher/XRatio/releases/latest/download/XRatio.exe" data-t>Download for Windows</a><a class="btn alt" data-dl="linux" href="https://github.com/Mac-Cipher/XRatio/releases/latest" data-t>Download for Linux</a></div>
+  <p><span id="ver"></span><span data-t>Free, for 64-bit PCs.</span> <a href="https://github.com/Mac-Cipher/XRatio/releases/latest" data-t>Release notes and checksums</a></p></section>
+</main>
+<footer><p data-t>Some trackers forbid modified statistics. Use XRatio where you are allowed to. The torrents shown on this page are examples, and nothing here contacts a tracker.</p><nav aria-label="Footer" data-t-aria><a href="https://github.com/Mac-Cipher/XRatio">GitHub</a><a href="documentation.html" data-t>Documentation</a><a href="https://github.com/Mac-Cipher/XRatio/issues" data-t>Support</a></nav></footer>
+<script src="site/page.js"></script><script src="demo-model.js"></script><script type="module" src="site/home.js"></script>
+</body></html>
