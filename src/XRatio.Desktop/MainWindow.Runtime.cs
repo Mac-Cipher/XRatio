@@ -77,17 +77,23 @@ public sealed partial class MainWindow
             ShowOnboarding();
             if (_settings.CheckUpdatesOnStartup)
                 _ = CheckForUpdatesAsync(startup: true);
-            if (ShouldHideAfterStartup(
-                    IsTrayIconEnabled,
-                    _settings.StartMinimized,
-                    Environment.GetCommandLineArgs().Contains("--minimized"),
-                    _restoreRequested))
-                Hide();
+            _startupCompleted = true;
+            HideAfterStartup();
         }
         catch (Exception exception)
         {
             ShowStartupFailure(exception);
         }
+    }
+
+    private void HideAfterStartup()
+    {
+        if (ShouldHideAfterStartup(
+                IsTrayIconEnabled,
+                _settings.StartMinimized,
+                Environment.GetCommandLineArgs().Contains("--minimized"),
+                _restoreRequested))
+            Hide();
     }
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -101,9 +107,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        // A non-Windows platform currently has no validated native tray
-        // backend. Closing its only window must therefore exit instead of
-        // hiding the process with no discoverable way to restore it.
+        // Without a notification area nothing could reopen a hidden window, so
+        // closing it exits.
         await PrepareForExitAsync();
     }
 

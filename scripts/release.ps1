@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-Tests, packages and publishes a Windows release from this computer.
+Tests, packages and publishes a Windows and Linux release from this computer.
 
 .DESCRIPTION
 The release workflow waits for every hosted runner, so a missing macOS runner
-can block a Windows release. This script runs the same Windows checks locally
+can block a release. This script runs the same Windows checks locally
 and uploads the exact files it tested.
 
 Without -Publish it stops at a draft release that nobody else can see.
 
 .EXAMPLE
-./scripts/release-win-x64.ps1 -NotesFile notes.md -Publish
+./scripts/release.ps1 -NotesFile notes.md -Publish
 #>
 [CmdletBinding()]
 param(
@@ -65,7 +65,12 @@ try {
         throw "The executable was built from '$built' instead of '$version+$commit'."
     }
 
-    $assets = @($executable, "$executable.sha256", $archive, "$archive.sha256")
+    & (Join-Path $PSScriptRoot 'package-linux-x64.ps1')
+    $linuxArchive = Join-Path $repositoryRoot "artifacts\XRatio-$version-linux-x64.tar.gz"
+
+    $assets = @(
+        $executable, "$executable.sha256", $archive, "$archive.sha256",
+        $linuxArchive, "$linuxArchive.sha256")
     Invoke-Checked gh (@(
             'release', 'create', $tag, '--draft', '--target', $commit,
             '--title', "XRatio $tag", '--notes-file', $notes) + $assets)

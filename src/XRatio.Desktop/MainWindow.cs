@@ -252,6 +252,10 @@ public sealed partial class MainWindow : Window
     private bool _settingsDirty;
     private bool _settingsResetInProgress;
     private bool _restoreRequested;
+    private bool _startupCompleted;
+    private bool _trayProbed;
+    // Always present on Windows; reported by LinuxTrayMonitor on Linux.
+    private bool _trayAvailable = OperatingSystem.IsWindows();
     private bool _suppressLanguageSelection;
     private bool _ratioShapingWarningAcknowledged;
     private bool _ratioShapingWarningShowing;
@@ -390,7 +394,7 @@ public sealed partial class MainWindow : Window
         MinWidth = 800;
         MinHeight = 640;
         Background = XRatioPalette.Canvas;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FontFamily = DesktopTypography.TextFamily;
         Icon = App.CreateAppIcon();
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Content = BuildContent();
@@ -432,7 +436,9 @@ public sealed partial class MainWindow : Window
 
     internal bool IsUpdateAvailable => _latestUpdate?.IsUpdateAvailable == true;
 
-    internal bool IsTrayIconEnabled => IsTrayAvailable() && _settings.ShowTrayIcon;
+    internal bool WantsTrayIcon => _settings.ShowTrayIcon;
+
+    internal bool IsTrayIconEnabled => IsTrayAvailable() && WantsTrayIcon;
 
     internal bool UseMonochromeTrayIcon =>
         string.Equals(_settings.TrayIconStyle, "Monochrome", StringComparison.Ordinal);
@@ -505,7 +511,7 @@ public sealed partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(path))
             return string.Empty;
         var fileName = Path.GetFileName(path);
-        return string.IsNullOrWhiteSpace(fileName) ? "Selected torrent" : $"…\\{fileName}";
+        return string.IsNullOrWhiteSpace(fileName) ? "Selected torrent" : $"…{Path.DirectorySeparatorChar}{fileName}";
     }
 
     internal static string MaskTrackerUrl(string? tracker)

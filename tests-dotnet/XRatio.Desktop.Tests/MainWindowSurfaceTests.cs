@@ -235,8 +235,9 @@ public sealed class MainWindowSurfaceTests
         Assert.Equal("XRatio", window.Title);
         Assert.Equal("XRatio", MainWindow.ResolveWindowTitle(isWindows: true));
         Assert.Equal("XRatio", MainWindow.ResolveWindowTitle(isWindows: false));
-        Assert.True(App.ShouldCreateTrayIcon(isWindows: true));
-        Assert.False(App.ShouldCreateTrayIcon(isWindows: false));
+        Assert.True(App.ShouldCreateTrayIcon(isWindows: true, isLinux: false));
+        Assert.True(App.ShouldCreateTrayIcon(isWindows: false, isLinux: true));
+        Assert.False(App.ShouldCreateTrayIcon(isWindows: false, isLinux: false));
         Assert.Equal("XRatio — OFF", App.FormatTrayToolTip(isRunning: false, isPaused: false));
         Assert.Equal("XRatio — ON", App.FormatTrayToolTip(isRunning: true, isPaused: false));
         Assert.Equal("XRatio — ON (paused)", App.FormatTrayToolTip(isRunning: true, isPaused: true));
@@ -741,8 +742,7 @@ public sealed class MainWindowSurfaceTests
         root.Measure(new Size(1280, 770));
         root.Arrange(new Rect(0, 0, 1280, 770));
         var navigationIcons = Descendants(sidebar)
-            .OfType<TextBlock>()
-            .Where(text => Equals(text.Tag, "NavIcon"))
+            .Where(control => Equals(control.Tag, "NavIcon"))
             .ToArray();
         Assert.Equal(8, navigationIcons.Length);
         Assert.All(
@@ -750,7 +750,8 @@ public sealed class MainWindowSurfaceTests
             icon =>
             {
                 Assert.Equal(16, icon.Width);
-                Assert.Equal(TextAlignment.Center, icon.TextAlignment);
+                if (icon is TextBlock text)
+                    Assert.Equal(TextAlignment.Center, text.TextAlignment);
                 Assert.Equal(VerticalAlignment.Center, icon.VerticalAlignment);
             });
         var navigationRows = Descendants(sidebar)
@@ -1119,7 +1120,9 @@ public sealed class MainWindowSurfaceTests
         Assert.Contains("Trust CA and enable", platformButtons);
         Assert.Contains("Remove CA trust…", platformButtons);
 
-        Assert.Equal("…\\sample.torrent", MainWindow.MaskLocalPath(@"C:\Users\Person\sample.torrent"));
+        Assert.Equal(
+            $"…{Path.DirectorySeparatorChar}sample.torrent",
+            MainWindow.MaskLocalPath(Path.Combine(Path.GetTempPath(), "sample.torrent")));
         Assert.Equal(
             "https://tracker.example/announce/••••••••",
             MainWindow.MaskTrackerUrl("https://tracker.example/announce/a5cec0505c4f7fc403964aac30f80b32"));

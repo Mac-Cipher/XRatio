@@ -358,6 +358,10 @@ public sealed partial class MainWindow
         checkBox.Margin = new Thickness(0);
     }
 
+    /// <summary>Picks the sentence that matches how the current system works.</summary>
+    private static string ForPlatform(string windows, string linux) =>
+        OperatingSystem.IsLinux() ? linux : windows;
+
     private static void ConfigureContextMenuItem(MenuItem item)
     {
         item.Foreground = XRatioPalette.Ink;
@@ -374,7 +378,7 @@ public sealed partial class MainWindow
         button.BorderThickness = new Thickness(1);
         button.CornerRadius = new CornerRadius(17);
         button.Foreground = XRatioPalette.Muted;
-        button.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        button.FontFamily = DesktopTypography.IconFamily;
         button.FontSize = 15;
         button.FontWeight = FontWeight.SemiBold;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;

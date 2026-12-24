@@ -183,7 +183,9 @@ public sealed partial class MainWindow
 
         var updates = BuildSettingsSection(
             "Updates",
-            "Check GitHub and install a verified Windows update automatically when one is available.",
+            ForPlatform(
+                "Check GitHub and install a verified Windows update automatically when one is available.",
+                "Check GitHub for a new version. The download opens in your browser."),
             BuildSettingsBody(
                 new Grid
                 {
@@ -363,7 +365,13 @@ public sealed partial class MainWindow
                      _port, _minimumPeers, _downloadRatioMin, _downloadRatioMax,
                      _uploadRatioMin, _uploadRatioMax, _boost, _boostChance
                  })
-            input.TextChanged += (_, _) => MarkSettingsDirty();
+            // TextChanged is raised later, so loading the saved values could
+            // look like an edit. The property change is immediate.
+            input.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == TextBox.TextProperty)
+                    MarkSettingsDirty();
+            };
 
         foreach (var checkBox in new[]
                  {
@@ -602,9 +610,9 @@ public sealed partial class MainWindow
         _pretendSeed.IsChecked = settings.PretendToSeed;
         _checkUpdatesOnStartup.IsChecked = settings.CheckUpdatesOnStartup;
         _autoStart.IsChecked = settings.AutoStart;
-        _showTrayIcon.IsChecked = IsTrayAvailable() && settings.ShowTrayIcon;
-        _startMinimized.IsEnabled = IsTrayAvailable() && _showTrayIcon.IsChecked == true;
-        _startMinimized.IsChecked = _startMinimized.IsEnabled && settings.StartMinimized;
+        // Keep the saved choice when the desktop has no notification area now.
+        _showTrayIcon.IsChecked = settings.ShowTrayIcon;
+        _startMinimized.IsChecked = settings.ShowTrayIcon && settings.StartMinimized;
         UpdateTrayAvailabilityControls();
     }
 
@@ -632,15 +640,34 @@ public sealed partial class MainWindow
         PretendToSeed = _pretendSeed.IsChecked == true,
         CheckUpdatesOnStartup = _checkUpdatesOnStartup.IsChecked == true,
         AutoStart = _autoStart.IsChecked == true,
-        ShowTrayIcon = IsTrayAvailable() && _showTrayIcon.IsChecked == true,
-        StartMinimized = IsTrayAvailable() && _showTrayIcon.IsChecked == true &&
-                         _startMinimized.IsChecked == true
+        ShowTrayIcon = _showTrayIcon.IsChecked == true,
+        StartMinimized = _showTrayIcon.IsChecked == true && _startMinimized.IsChecked == true
     };
 
-    private static bool IsTrayAvailable() => App.ShouldCreateTrayIcon(OperatingSystem.IsWindows());
+    private bool IsTrayAvailable() => _trayAvailable;
+
+    /// <summary>
+    /// Follows the notification area of the desktop. A hidden window comes back
+    /// when it disappears, because nothing else could reopen it.
+    /// </summary>
+    internal void SetTrayAvailability(bool available)
+    {
+        var firstProbe = !_trayProbed;
+        _trayProbed = true;
+        if (_exiting || _trayAvailable == available)
+            return;
+
+        _trayAvailable = available;
+        UpdateTrayAvailabilityControls();
+        if (!available && !IsVisible)
+            ShowFromTray();
+        else if (available && firstProbe && _startupCompleted)
+            HideAfterStartup();
+    }
 
     private void UpdateTrayAvailabilityControls()
     {
+        _showTrayIcon.IsEnabled = IsTrayAvailable();
         _hide.IsVisible = IsTrayAvailable() && _settings.ShowTrayIcon;
         _startMinimized.IsEnabled = IsTrayAvailable() && _showTrayIcon.IsChecked == true;
     }

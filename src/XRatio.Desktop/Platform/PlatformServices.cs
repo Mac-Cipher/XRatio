@@ -19,7 +19,9 @@ internal static class PlatformServices
     public static ICertificateAuthorityService CreateCertificateAuthority(string profileDirectory) =>
         OperatingSystem.IsWindows()
             ? new WindowsCertificateAuthorityService(profileDirectory)
-            : new DeferredCertificateAuthorityService();
+            : OperatingSystem.IsLinux() && LinuxTrustLayout.Detect() is { } layout
+                ? new LinuxCertificateAuthorityService(profileDirectory, layout)
+                : new DeferredCertificateAuthorityService();
 }
 
 [SupportedOSPlatform("windows")]

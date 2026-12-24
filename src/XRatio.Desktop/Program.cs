@@ -1,5 +1,8 @@
 using Avalonia;
+using Avalonia.Media;
 using Avalonia.Threading;
+using XRatio.Core.Configuration;
+using XRatio.Desktop.Platform;
 
 namespace XRatio.Desktop;
 
@@ -12,6 +15,7 @@ internal static class Program
     private static CancellationTokenSource? _activationCancellation;
     private static Task? _activationTask;
     private static bool _ownsInstanceMutex;
+    private static LinuxSingleInstance? _linuxInstance;
 
     [STAThread]
     public static void Main(string[] args)
@@ -24,6 +28,9 @@ internal static class Program
 
         if (OperatingSystem.IsWindows() && !TryAcquireSingleInstance())
             return;
+        if (OperatingSystem.IsLinux() &&
+            (_linuxInstance = LinuxSingleInstance.TryAcquire(ProfileDirectory.GetDefault())) is null)
+            return;
 
         UpdateInstaller.ScheduleStaleArtifactCleanup(UpdateInstaller.GetCurrentExecutablePath());
 
@@ -35,11 +42,15 @@ internal static class Program
         {
             StopActivationListener();
             ReleaseSingleInstance();
+            if (OperatingSystem.IsLinux())
+                _linuxInstance?.Dispose();
         }
     }
 
     internal static void StartActivationListener(MainWindow window)
     {
+        if (OperatingSystem.IsLinux())
+            _linuxInstance?.StartListening(() => Dispatcher.UIThread.Post(window.ShowFromTray));
         if (!OperatingSystem.IsWindows() || _activateEvent is null || _activationTask is not null)
             return;
 
@@ -170,8 +181,16 @@ internal static class Program
         _instanceMutex = null;
     }
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .LogToTrace();
+        return OperatingSystem.IsLinux()
+            ? builder.With(new FontManagerOptions
+            {
+                DefaultFamilyName = DesktopTypography.TextFamily.ToString()
+            })
+            : builder;
+    }
 }

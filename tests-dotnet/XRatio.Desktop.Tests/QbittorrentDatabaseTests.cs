@@ -9,10 +9,12 @@ public sealed class QbittorrentDatabaseTests
     private const string Schema =
         "CREATE TABLE torrents (id INTEGER PRIMARY KEY, torrent_id BLOB NOT NULL UNIQUE, name TEXT, metadata BLOB);";
 
+    static QbittorrentDatabaseTests() =>
+        QbittorrentDatabase.UseSystemSqlite(typeof(QbittorrentDatabaseTests).Assembly);
+
     [Fact]
     public void Names_AreReadFromTheClientDatabaseWithoutChangingIt()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var directory = new DesktopReliabilityTests.TemporaryDirectory();
         var path = Path.Combine(directory.FullPath, QbittorrentDatabase.FileName);
         var metadata = Encoding.ASCII.GetBytes("d4:infod4:name9:from-infoee");
@@ -40,7 +42,6 @@ public sealed class QbittorrentDatabaseTests
     [Fact]
     public void Names_AreReadWhileTheClientKeepsTheDatabaseOpen()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using var directory = new DesktopReliabilityTests.TemporaryDirectory();
         var path = Path.Combine(directory.FullPath, QbittorrentDatabase.FileName);
         var id = new string('c', 40);

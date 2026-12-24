@@ -1,7 +1,7 @@
 # XRatio
 
 [![GitHub](https://img.shields.io/badge/GitHub-Mac--Cipher-blue?style=for-the-badge&logo=github)](https://github.com/Mac-Cipher/XRatio)
-![Plateforme](https://img.shields.io/badge/Plateforme-Windows-brightgreen?style=for-the-badge&logo=windows)
+![Plateforme](https://img.shields.io/badge/Plateforme-Windows%20%7C%20Linux-brightgreen?style=for-the-badge)
 ![Langage](https://img.shields.io/badge/Langage-C%23-purple?style=for-the-badge&logo=c-sharp)
 ![Interface](https://img.shields.io/badge/UI-Avalonia-8B5CF6?style=for-the-badge)
 ![Licence](https://img.shields.io/badge/Licence-GPL--3.0-green?style=for-the-badge)
@@ -18,16 +18,18 @@ XRatio est une application desktop tout-en-un pour piloter les ratios annoncés 
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mac-Cipher/XRatio/releases/latest"><strong>Télécharger la dernière version Windows</strong></a>
+  <a href="https://github.com/Mac-Cipher/XRatio/releases/latest"><strong>Télécharger la dernière version Windows ou Linux</strong></a>
   ·
   <a href="README.md">Read this page in English</a>
 </p>
 
-XRatio est écrit en C#/.NET 10 et cible Windows en priorité. Le cœur et le proxy restent compilables sur Linux/macOS, sans prétendre à une validation desktop native sur ces systèmes.
+XRatio est écrit en C#/.NET 10 et fonctionne sous Windows et Linux x64. Le code reste compilable sous macOS, sans validation sur ce système.
 
 ## Installer et configurer un client torrent
 
 ### Installer XRatio
+
+Sous Linux x64, téléchargez l’archive `linux-x64.tar.gz` et suivez [LINUX.md](LINUX.md). Sous Windows :
 
 1. Téléchargez directement `XRatio.exe` depuis [Releases](https://github.com/Mac-Cipher/XRatio/releases).
 2. Lancez `XRatio.exe` : il est autonome et ne nécessite ni extraction ni installation séparée de .NET.
@@ -117,7 +119,7 @@ Ils utilisent un profil temporaire isolé. Ne les activez pas pendant une sessio
 
 Le package autonome est créé dans `artifacts\win-x64`, puis archivé dans `artifacts\XRatio-dotnet-win-x64.zip` avec checksums, licence et attributions.
 
-`.\scripts\release-win-x64.ps1 -NotesFile notes.md -Publish` teste, empaquette et publie une version Windows depuis ce PC lorsque les machines hébergées sont indisponibles.
+`.\scripts\release.ps1 -NotesFile notes.md -Publish` teste, empaquette et publie les versions Windows et Linux depuis ce PC lorsque les machines hébergées sont indisponibles.
 
 Les releases taguées sont signées Authenticode par la CI lorsque les deux secrets `XRATIO_CODESIGN_PFX_BASE64` et `XRATIO_CODESIGN_PFX_PASSWORD` sont configurés. Sans ces deux secrets, la CI produit un package non signé avec un avertissement ; si un seul secret est configuré, la compilation échoue. Pour signer un package local, fournissez un certificat de signature de code approuvé à `scripts\package-win-x64.ps1` avec `-SigningPfxPath` et `-SigningPfxPassword`. Pour vérifier et packager un tag existant sans remplacer les fichiers publiés, lancez manuellement Build and Release sur `master` avec ce tag dans `release_tag`.
 

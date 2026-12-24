@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.0.3</Version>
-    <AssemblyVersion>1.0.3</AssemblyVersion>
-    <FileVersion>1.0.3</FileVersion>
-    <InformationalVersion>1.0.3</InformationalVersion>
+    <Version>1.0.4</Version>
+    <AssemblyVersion>1.0.4</AssemblyVersion>
+    <FileVersion>1.0.4</FileVersion>
+    <InformationalVersion>1.0.4</InformationalVersion>
     <ApplicationIcon>../../assets/XRatio-app-icon-v5.ico</ApplicationIcon>
     <AssemblyName>XRatio</AssemblyName>
     <RootNamespace>XRatio.Desktop</RootNamespace>
@@ -17,6 +17,8 @@
     <ProjectReference Include="../XRatio.Proxy/XRatio.Proxy.csproj" />
     <AvaloniaResource Include="../../assets/XRatio-app-icon-v5.png" Link="Assets/XRatio-app-icon-v5.png" />
     <AvaloniaResource Include="../../assets/qbittorrent-proxy-settings.png" Link="Assets/qbittorrent-proxy-settings.png" />
+    <!-- Windows ships its own interface font; the license travels with the Linux package. -->
+    <AvaloniaResource Condition="!$(RuntimeIdentifier.StartsWith('win'))" Include="../../assets/fonts/*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="XRatio.Desktop.Tests" />
   </ItemGroup>
 </Project>

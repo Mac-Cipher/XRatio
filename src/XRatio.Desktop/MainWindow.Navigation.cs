@@ -235,7 +235,7 @@ public sealed partial class MainWindow
                 {
                     Tag = "NavIcon",
                     Text = "?",
-                    FontFamily = new FontFamily("Segoe UI"),
+                    FontFamily = DesktopTypography.LabelFamily,
                     FontSize = 11,
                     FontWeight = FontWeight.SemiBold,
                     Width = 16,
@@ -542,17 +542,7 @@ public sealed partial class MainWindow
                 ColumnSpacing = 10,
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Tag = "NavIcon",
-                        Text = "\uE768",
-                        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                        FontSize = 14,
-                        Width = 16,
-                        TextAlignment = TextAlignment.Center,
-                        Foreground = XRatioPalette.Muted,
-                        VerticalAlignment = VerticalAlignment.Center
-                    },
+                    DesktopTypography.CreateNavigationIcon("\uE768", XRatioPalette.Muted),
                     Place(
                         new TextBlock
                         {
@@ -718,7 +708,7 @@ public sealed partial class MainWindow
             // Keep group labels grounded in the familiar desktop UI face.
             // A slightly larger medium cut reads like a native section heading,
             // rather than a tiny over-designed metadata label.
-            FontFamily = new FontFamily("Segoe UI"),
+            FontFamily = DesktopTypography.LabelFamily,
             FontSize = 11,
             FontWeight = FontWeight.Medium,
             Foreground = XRatioPalette.Muted,
@@ -802,18 +792,7 @@ public sealed partial class MainWindow
                 Spacing = 10,
                 Children =
                 {
-                    icon ?? new TextBlock
-                    {
-                        Tag = "NavIcon",
-                        Text = glyph,
-                        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                        FontSize = 14,
-                        Width = 16,
-                        ClipToBounds = true,
-                        TextAlignment = TextAlignment.Center,
-                        Foreground = XRatioPalette.Muted,
-                        VerticalAlignment = VerticalAlignment.Center
-                    },
+                    icon ?? DesktopTypography.CreateNavigationIcon(glyph, XRatioPalette.Muted),
                     new TextBlock
                     {
                         Tag = "NavLabel",
@@ -859,7 +838,7 @@ public sealed partial class MainWindow
         {
             Tag = "NavSection",
             Text = section,
-            FontFamily = new FontFamily("Segoe UI"),
+            FontFamily = DesktopTypography.LabelFamily,
             FontSize = 11,
             FontWeight = FontWeight.Medium,
             Foreground = XRatioPalette.Muted,

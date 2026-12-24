@@ -57,7 +57,7 @@ public sealed partial class MainWindow
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(16),
             Foreground = XRatioPalette.Muted,
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            FontFamily = DesktopTypography.TextFamily,
             FontSize = 18,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center

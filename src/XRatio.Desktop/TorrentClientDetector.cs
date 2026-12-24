@@ -6,11 +6,12 @@ internal sealed record DetectedTorrentClient(string DisplayName, string Executab
 
 internal static class TorrentClientDetector
 {
-    private const string QbittorrentExecutable = "qbittorrent.exe";
+    private static readonly string QbittorrentExecutable =
+        OperatingSystem.IsWindows() ? "qbittorrent.exe" : "qbittorrent";
 
     public static DetectedTorrentClient? Find()
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
             return null;
 
         // Prefer a running instance so portable installs are detected even
@@ -45,7 +46,7 @@ internal static class TorrentClientDetector
 
     public static bool TryOpen(DetectedTorrentClient client)
     {
-        if (!OperatingSystem.IsWindows() || !IsQbittorrentExecutable(client.ExecutablePath))
+        if (!IsQbittorrentExecutable(client.ExecutablePath))
             return false;
 
         var workingDirectory = Path.GetDirectoryName(client.ExecutablePath);
